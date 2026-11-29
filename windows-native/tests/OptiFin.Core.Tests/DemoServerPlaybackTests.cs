@@ -509,6 +509,8 @@ public partial class DemoServerPlaybackTests
         var extras = await s.Playback.ExtrasAsync(episode, s.Media);
         Assert.NotNull(extras.NextEpisode);
         Assert.NotEqual(episode.Id, extras.NextEpisode!.Id);
+        var nextExtras = await s.Playback.ExtrasAsync(extras.NextEpisode, s.Media);
+        Assert.Equal(episode.Id, nextExtras.PreviousEpisode?.Id);
 
         // Comme l'appli : premier épisode, puis le suivant dans le même lecteur.
         using var p = new Player();

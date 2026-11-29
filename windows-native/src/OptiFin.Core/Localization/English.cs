@@ -86,6 +86,8 @@ public static class English
         // Lecteur
         ["Fermer (Échap)"] = "Close (Esc)", ["Reculer de 10 s (←)"] = "Back 10 s (←)", ["Lecture / pause (Espace)"] = "Play / pause (Space)",
         ["Avancer de 10 s (→)"] = "Forward 10 s (→)", ["Sous-titres"] = "Subtitles", ["Infos de lecture (I)"] = "Playback info (I)",
+        ["Épisode précédent (Maj+P)"] = "Previous episode (Shift+P)", ["Épisode suivant (N)"] = "Next episode (N)",
+        ["Épisode précédent · {0} (Maj+P)"] = "Previous episode · {0} (Shift+P)", ["Épisode suivant · {0} (N)"] = "Next episode · {0} (N)",
         ["Plein écran (F)"] = "Full screen (F)", ["ÉPISODE SUIVANT"] = "NEXT EPISODE", ["Lire"] = "Play",
         ["Continuer le générique"] = "Keep watching the credits", ["Fermer"] = "Close",
         ["Le serveur prépare une version compatible…"] = "The server is preparing a compatible version…",

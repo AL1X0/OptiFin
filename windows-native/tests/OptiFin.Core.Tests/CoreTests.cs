@@ -418,6 +418,22 @@ public class PlaybackTests
         Assert.Null(extras.SkippableAt(TimeSpan.FromSeconds(11))); // moins de 3 s
         Assert.Null(extras.SkippableAt(TimeSpan.FromMinutes(41))); // générique : la carte « suivant » le remplace
         Assert.Equal(TimeSpan.FromMinutes(40), extras.UpNextAt(TimeSpan.FromMinutes(42)));
+
+        var e1 = new BaseItemDto { Id = "e1", Name = "Un", Type = "Episode" };
+        var e2 = new BaseItemDto { Id = "e2", Name = "Deux", Type = "Episode" };
+        var e3 = new BaseItemDto { Id = "e3", Name = "Trois", Type = "Episode" };
+        var middle = MediaRepository.PickAdjacent([e1, e2, e3], "e2");
+        Assert.Equal("e1", middle.Previous?.Id);
+        Assert.Equal("e3", middle.Next?.Id);
+        var first = MediaRepository.PickAdjacent([e1, e2], "e1");
+        Assert.Null(first.Previous);
+        Assert.Equal("e2", first.Next?.Id);
+        var last = MediaRepository.PickAdjacent([e2, e3], "e3");
+        Assert.Equal("e2", last.Previous?.Id);
+        Assert.Null(last.Next);
+        var missing = MediaRepository.PickAdjacent([e1, e2], "e9");
+        Assert.Null(missing.Previous);
+        Assert.Null(missing.Next);
         var noOutro = extras with { Segments = [] };
         Assert.Equal(TimeSpan.FromMinutes(41.5), noOutro.UpNextAt(TimeSpan.FromMinutes(42)));
         Assert.Equal(TimeSpan.FromSeconds(30), noOutro.UpNextAt(TimeSpan.FromSeconds(60)));

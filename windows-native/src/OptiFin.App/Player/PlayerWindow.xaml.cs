@@ -559,7 +559,7 @@ public sealed partial class PlayerWindow : Window
         }
         if (_extras.NextEpisode is { } next && AppServices.Settings.AutoPlayNext && !_upNextDismissed)
         {
-            _ = PlayNextAsync(next);
+            _ = SwitchEpisodeAsync(next);
             return;
         }
         RequestClose();
@@ -584,35 +584,67 @@ public sealed partial class PlayerWindow : Window
     private async Task LoadExtrasAsync(MediaItem item, string? mediaSourceId, int generation)
     {
         var extras = await AppServices.Playback!.ExtrasAsync(item, AppServices.Media!, mediaSourceId);
-        // Titre changé entre-temps (épisode suivant) : chapitres et segments de l'ancien ignorés.
+        // Titre changé entre-temps (épisode suivant/précédent) : chapitres et segments de l'ancien ignorés.
         if (generation != _loadGeneration || _closing) return;
-        // Sans connexion, le serveur ne dit pas quel épisode suit : celui déjà téléchargé enchaîne.
-        if (extras.NextEpisode is null && item.Kind == MediaKind.Episode && _plan is { StreamUrl.IsFile: true })
-            extras = extras with { NextEpisode = AppServices.Downloads.NextDownloaded(item) };
+        // Sans connexion, le serveur ne dit pas quels épisodes encadrent celui-ci : ceux téléchargés enchaînent.
+        if (item.Kind == MediaKind.Episode && _plan is { StreamUrl.IsFile: true })
+        {
+            if (extras.NextEpisode is null)
+                extras = extras with { NextEpisode = AppServices.Downloads.NextDownloaded(item) };
+            if (extras.PreviousEpisode is null)
+                extras = extras with { PreviousEpisode = AppServices.Downloads.PreviousDownloaded(item) };
+        }
         _extras = extras;
+        UpdateEpisodeButtons();
         AppLog.Info("extras", $"{_extras.Chapters.Count} chapitres, {_extras.Segments.Count} segments, vignettes {(_extras.Trickplay is { } t ? $"{t.Width} px" : "aucune")}" +
+                              (_extras.PreviousEpisode is { } p ? $", précédent : « {p.Name} »" : "") +
                               (_extras.NextEpisode is { } n ? $", suivant : « {n.Name} »" : ""));
     }
 
-    private async Task PlayNextAsync(MediaItem next)
+    private static string EpisodeShortTitle(MediaItem episode) =>
+        string.Join(" · ", new[] { episode.EpisodeLabel, episode.Name }.Where(s => !string.IsNullOrEmpty(s)));
+
+    private void UpdateEpisodeButtons()
     {
-        if (_closing) return;
+        var show = !_floating && _sync is null && (_extras.PreviousEpisode != null || _extras.NextEpisode != null);
+        PreviousEpisodeButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        NextEpisodeButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        PreviousEpisodeButton.IsEnabled = _extras.PreviousEpisode != null;
+        NextEpisodeButton.IsEnabled = _extras.NextEpisode != null;
+        var prevTip = _extras.PreviousEpisode is { } prev
+            ? L.F("Épisode précédent · {0} (Maj+P)", EpisodeShortTitle(prev))
+            : L.T("Épisode précédent (Maj+P)");
+        var nextTip = _extras.NextEpisode is { } next
+            ? L.F("Épisode suivant · {0} (N)", EpisodeShortTitle(next))
+            : L.T("Épisode suivant (N)");
+        ToolTipService.SetToolTip(PreviousEpisodeButton, prevTip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviousEpisodeButton, prevTip);
+        ToolTipService.SetToolTip(NextEpisodeButton, nextTip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NextEpisodeButton, nextTip);
+    }
+
+    private async Task SwitchEpisodeAsync(MediaItem target)
+    {
+        if (_closing || _sync != null) return;
         SaveLocalPosition();
         // Fin de l'épisode signalée sans l'attendre (et une seule fois, même après deux clics).
         var previous = _plan;
         _plan = null;
-        if (previous != null && _reported) _ = AppServices.Playback!.ReportStoppedAsync(previous, _position);
+        EndServerSession(previous, _position);
         _recoveries = 0;
         _extras = PlaybackExtras.Empty;
         _autoSkipped.Clear();
         _upNextDismissed = false;
-        _reported = false;
         _transcodeTried = false;
         UpNext.Visibility = Visibility.Collapsed;
-        _startPosition = next.ResumePosition;
-        _item = next;
+        SkipButton.Visibility = Visibility.Collapsed;
+        UpdateEpisodeButtons();
+        SyncFloatingOverlayVisibility();
+        PreparingTitle.Text = target.Kind == MediaKind.Episode ? $"{target.SeriesName} · {target.EpisodeLabel}" : target.Name;
+        _startPosition = target.ResumePosition;
+        _item = target;
         _mediaSourceId = null;
-        await StartAsync(next, next.ResumePosition);
+        await StartAsync(target, target.ResumePosition);
     }
 
     // ------------------------------------------------------------ Position, segments, épisode suivant
@@ -708,6 +740,14 @@ public sealed partial class PlayerWindow : Window
         PlayButton.Click += (_, _) => TogglePlay();
         BackButton.Click += (_, _) => SeekBy(-10);
         ForwardButton.Click += (_, _) => SeekBy(10);
+        PreviousEpisodeButton.Click += (_, _) =>
+        {
+            if (_extras.PreviousEpisode is { } prev) _ = SwitchEpisodeAsync(prev);
+        };
+        NextEpisodeButton.Click += (_, _) =>
+        {
+            if (_extras.NextEpisode is { } next) _ = SwitchEpisodeAsync(next);
+        };
         FullscreenButton.Click += (_, _) => ToggleFullscreen();
         FloatingButton.Click += (_, _) => ToggleFloating();
         SkipButton.Click += (_, _) =>
@@ -716,7 +756,7 @@ public sealed partial class PlayerWindow : Window
         };
         UpNextPlay.Click += (_, _) =>
         {
-            if (_extras.NextEpisode is { } next) _ = PlayNextAsync(next);
+            if (_extras.NextEpisode is { } next) _ = SwitchEpisodeAsync(next);
         };
         UpNextDismiss.Click += (_, _) =>
         {
@@ -935,8 +975,8 @@ public sealed partial class PlayerWindow : Window
             case >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 when _duration > TimeSpan.Zero:
                 UserSeek(_duration * ((e.Key - VirtualKey.NumberPad0) / 10.0));
                 break;
-            case VirtualKey.N when _extras.NextEpisode is { } nextEpisode:
-                _ = PlayNextAsync(nextEpisode);
+            case VirtualKey.N when _sync is null && _extras.NextEpisode is { } nextEpisode:
+                _ = SwitchEpisodeAsync(nextEpisode);
                 break;
             case VirtualKey.C:
                 ShowTrackMenu(SubtitlesButton, TrackType.Subtitle);
@@ -964,6 +1004,9 @@ public sealed partial class PlayerWindow : Window
                 break;
             case VirtualKey.F or VirtualKey.F11:
                 ToggleFullscreen();
+                break;
+            case VirtualKey.P when Shift && _sync is null && _extras.PreviousEpisode is { } previousEpisode:
+                _ = SwitchEpisodeAsync(previousEpisode);
                 break;
             case VirtualKey.P:
                 ToggleFloating();
@@ -1069,6 +1112,7 @@ public sealed partial class PlayerWindow : Window
         if (_sync is null) _sync = new SyncPlayPlayback(new MpvTarget(this), new WatchParty.Requests(client), client.Time, party.PlaylistItemId);
         else _sync.ChangeItem(party.PlaylistItemId);
         UpdatePartyBadge();
+        UpdateEpisodeButtons();
     }
 
     /// <summary>La soirée lance un autre titre alors que le lecteur est ouvert.</summary>
@@ -1340,6 +1384,7 @@ public sealed partial class PlayerWindow : Window
         ToolTipService.SetToolTip(FloatingButton, floatingTip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FloatingButton, floatingTip);
         UpNext.Visibility = floating ? Visibility.Collapsed : UpNext.Visibility;
+        UpdateEpisodeButtons();
         if (_stats && floating) ToggleStats(false);
         UpdateTitleInset();
         EnsureTaskbarButton();
@@ -1811,7 +1856,10 @@ public sealed partial class PlayerWindow : Window
                 if (_plan != null && _started) _ = AppServices.Playback!.ReportProgressAsync(_plan, position, _paused);
                 break;
             case "NextTrack" when _extras.NextEpisode is { } next:
-                _ = PlayNextAsync(next);
+                _ = SwitchEpisodeAsync(next);
+                break;
+            case "PreviousTrack" when _extras.PreviousEpisode is { } prev:
+                _ = SwitchEpisodeAsync(prev);
                 break;
         }
     }
@@ -1981,7 +2029,8 @@ public sealed partial class PlayerWindow : Window
         {
             case Windows.Media.SystemMediaTransportControlsButton.Play: if (_paused) TogglePlay(); break;
             case Windows.Media.SystemMediaTransportControlsButton.Pause: if (!_paused) TogglePlay(); break;
-            case Windows.Media.SystemMediaTransportControlsButton.Next when _extras.NextEpisode is { } next: _ = PlayNextAsync(next); break;
+            case Windows.Media.SystemMediaTransportControlsButton.Next when _sync is null && _extras.NextEpisode is { } next: _ = SwitchEpisodeAsync(next); break;
+            case Windows.Media.SystemMediaTransportControlsButton.Previous when _sync is null && _extras.PreviousEpisode is { } prev: _ = SwitchEpisodeAsync(prev); break;
             case Windows.Media.SystemMediaTransportControlsButton.Previous: SeekBy(-10); break;
         }
     }

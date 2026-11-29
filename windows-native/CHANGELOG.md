@@ -3,6 +3,10 @@
 Texte montré aux utilisateurs : fenêtre de mise à jour, release GitHub et Microsoft Store (1 500 caractères au
 plus). Écrire la section de la version à venir avant de publier : `publish.sh` refuse de publier sans elle.
 
+## 1.1.27
+
+- Lecteur : nouveaux boutons « Épisode précédent » (Maj+P) et « Épisode suivant » (N) autour de Lecture/Pause pour passer d'un épisode à l'autre directement pendant la lecture, en ligne comme hors ligne (téléchargements)
+
 ## 1.1.26
 
 - Démarrage et navigation plus rapides : chargement parallèle de l'accueil, mise à jour incrémentale des rangées sans redessiner toute la page, bascule grille/liste instantanée et cache des filtres par bibliothèque

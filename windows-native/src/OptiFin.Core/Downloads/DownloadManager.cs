@@ -210,6 +210,18 @@ public sealed class DownloadManager : IDisposable
             .FirstOrDefault();
     }
 
+    /// <summary>Épisode téléchargé qui précède <paramref name="episode"/> : pour revenir en arrière sans connexion.</summary>
+    public MediaItem? PreviousDownloaded(MediaItem episode)
+    {
+        if (episode.SeriesId is null) return null;
+        List<DownloadRecord> complete;
+        lock (_gate) complete = [.. _records.Where(r => r.AccountId == _account && r.Status == DownloadStatus.Complete)];
+        return complete.Select(ItemOf)
+            .Where(i => i.SeriesId == episode.SeriesId && (i.ParentIndexNumber ?? 0, i.IndexNumber ?? 0).CompareTo((episode.ParentIndexNumber ?? 0, episode.IndexNumber ?? 0)) < 0)
+            .OrderByDescending(i => i.ParentIndexNumber ?? 0).ThenByDescending(i => i.IndexNumber ?? 0)
+            .FirstOrDefault();
+    }
+
     /// <summary>Espace libre sur le disque des téléchargements (null si inconnu).</summary>
     public long? FreeBytes()
     {

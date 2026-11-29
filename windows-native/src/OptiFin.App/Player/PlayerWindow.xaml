@@ -66,7 +66,15 @@
                 </Border>
             </Grid>
 
-            <StackPanel x:Name="Center" Grid.Row="1" Orientation="Horizontal" Spacing="40" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel x:Name="Center" Grid.Row="1" Orientation="Horizontal" Spacing="36" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel.Resources>
+                    <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+                    <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent" />
+                </StackPanel.Resources>
+                <Button x:Name="PreviousEpisodeButton" Width="56" Height="56" Background="Transparent" BorderThickness="0" CornerRadius="28"
+                        Visibility="Collapsed" ToolTipService.ToolTip="Épisode précédent (Maj+P)">
+                    <FontIcon Glyph="&#xE892;" FontSize="24" />
+                </Button>
                 <Button x:Name="BackButton" Width="64" Height="64" Background="Transparent" BorderThickness="0" CornerRadius="32"
                         ToolTipService.ToolTip="Reculer de 10 s (←)">
                     <FontIcon Glyph="&#xEB9E;" FontSize="30" />
@@ -78,6 +86,10 @@
                 <Button x:Name="ForwardButton" Width="64" Height="64" Background="Transparent" BorderThickness="0" CornerRadius="32"
                         ToolTipService.ToolTip="Avancer de 10 s (→)">
                     <FontIcon Glyph="&#xEB9D;" FontSize="30" />
+                </Button>
+                <Button x:Name="NextEpisodeButton" Width="56" Height="56" Background="Transparent" BorderThickness="0" CornerRadius="28"
+                        Visibility="Collapsed" ToolTipService.ToolTip="Épisode suivant (N)">
+                    <FontIcon Glyph="&#xE893;" FontSize="24" />
                 </Button>
             </StackPanel>
 

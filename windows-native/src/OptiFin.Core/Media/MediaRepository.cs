@@ -115,18 +115,39 @@ public sealed class MediaRepository(JellyfinClient api, string userId)
         return r.Items?.FirstOrDefault() is { } dto ? MediaMapper.FromDto(dto) : null;
     }
 
-    /// <summary>Épisode qui suit <paramref name="episode"/> dans la série (null si dernier).</summary>
-    public async Task<MediaItem?> NextEpisodeAsync(MediaItem episode, CancellationToken ct = default)
+    /// <summary>Épisodes immédiatement avant et après <paramref name="episode"/> dans la série.</summary>
+    public async Task<AdjacentEpisodes> AdjacentEpisodesAsync(MediaItem episode, CancellationToken ct = default)
     {
-        if (episode.SeriesId is null) return null;
+        if (episode.SeriesId is null) return AdjacentEpisodes.Empty;
         var r = await api.GetAsync($"Shows/{episode.SeriesId}/Episodes", JellyfinJson.Default.BaseItemDtoQueryResult,
         [
-            new("UserId", userId), new("StartItemId", episode.Id), new("Limit", "2"), new("Fields", EpisodeFields),
+            new("UserId", userId), new("AdjacentTo", episode.Id), new("Fields", EpisodeFields),
             new("EnableImageTypes", CardImages), new("ImageTypeLimit", "1"),
         ], ct);
-        var items = r.Items ?? [];
-        return items.Count >= 2 && items[0].Id == episode.Id ? MediaMapper.FromDto(items[1]) : null;
+        return PickAdjacent(r.Items ?? [], episode.Id);
     }
+
+    /// <summary>Extrait l'épisode précédent et le suivant autour de <paramref name="currentId"/> (pur, testé).</summary>
+    public static AdjacentEpisodes PickAdjacent(IReadOnlyList<BaseItemDto> items, string currentId)
+    {
+        var index = -1;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i].Id == currentId)
+            {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) return AdjacentEpisodes.Empty;
+        var previous = index > 0 ? MediaMapper.FromDto(items[index - 1]) : null;
+        var next = index + 1 < items.Count ? MediaMapper.FromDto(items[index + 1]) : null;
+        return new AdjacentEpisodes(previous, next);
+    }
+
+    /// <summary>Épisode qui suit <paramref name="episode"/> dans la série (null si dernier).</summary>
+    public async Task<MediaItem?> NextEpisodeAsync(MediaItem episode, CancellationToken ct = default) =>
+        (await AdjacentEpisodesAsync(episode, ct)).Next;
 
     public async Task<IReadOnlyList<MediaItem>> SimilarAsync(string id, int limit = 16, CancellationToken ct = default) =>
         Map((await api.GetAsync($"Items/{id}/Similar", JellyfinJson.Default.BaseItemDtoQueryResult,
@@ -282,4 +303,10 @@ public sealed class MediaRepository(JellyfinClient api, string userId)
 
     private static UserState StateOf(UserItemDataDto d) =>
         new(d.Played ?? false, d.IsFavorite ?? false, d.PlaybackPositionTicks ?? 0, d.PlayedPercentage, d.UnplayedItemCount);
+}
+
+/// <summary>Épisodes immédiatement précédent et suivant autour d'un épisode donné.</summary>
+public sealed record AdjacentEpisodes(MediaItem? Previous, MediaItem? Next)
+{
+    public static readonly AdjacentEpisodes Empty = new(null, null);
 }

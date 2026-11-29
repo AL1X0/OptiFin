@@ -217,16 +217,17 @@ public sealed class PlaybackService(JellyfinClient api, string userId)
         var chapters = Safe<BaseItemDtoQueryResult>("chapitres", async () => await api.GetAsync($"Users/{userId}/Items", JellyfinJson.Default.BaseItemDtoQueryResult,
             [new("Ids", item.Id), new("Fields", "Chapters,Trickplay"), new("EnableImages", "false"), new("EnableTotalRecordCount", "false")], ct));
         var segments = Safe<MediaSegmentDtoQueryResult>("segments", async () => await api.GetAsync($"MediaSegments/{item.Id}", JellyfinJson.Default.MediaSegmentDtoQueryResult, ct: ct));
-        var next = item.Kind == MediaKind.Episode
-            ? Safe<MediaItem>("épisode suivant", () => media.NextEpisodeAsync(item, ct))
-            : Task.FromResult<MediaItem?>(null);
-        await Task.WhenAll(chapters, segments, next);
+        var adjacent = item.Kind == MediaKind.Episode
+            ? Safe<AdjacentEpisodes>("épisodes voisins", async () => await media.AdjacentEpisodesAsync(item, ct))
+            : Task.FromResult<AdjacentEpisodes?>(null);
+        await Task.WhenAll(chapters, segments, adjacent);
         var dto = chapters.Result?.Items?.FirstOrDefault();
         return new PlaybackExtras(
             ChaptersFrom(dto),
             SegmentsFrom(segments.Result?.Items ?? []),
-            next.Result,
-            TrickplayFrom(dto, mediaSourceId ?? item.Id));
+            adjacent.Result?.Next,
+            TrickplayFrom(dto, mediaSourceId ?? item.Id),
+            adjacent.Result?.Previous);
     }
 
     /// <summary>Plan de lecture d'un fichier téléchargé : aucun appel au serveur.</summary>

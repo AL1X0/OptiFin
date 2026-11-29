@@ -327,9 +327,14 @@ public sealed class DownloadManagerTests : IDisposable
         manager.Enqueue(Episode("s2e1", 2, 1));
         await Until(() => manager.Records().All(r => r.Status == DownloadStatus.Complete), "fin");
         var first = DownloadManager.ItemOf(manager.Find("e1")!);
+        var third = DownloadManager.ItemOf(manager.Find("e3")!);
+        var season2 = DownloadManager.ItemOf(manager.Find("s2e1")!);
         Assert.Equal("e3", manager.NextDownloaded(first)?.Id);
-        Assert.Equal("s2e1", manager.NextDownloaded(DownloadManager.ItemOf(manager.Find("e3")!))?.Id);
-        Assert.Null(manager.NextDownloaded(DownloadManager.ItemOf(manager.Find("s2e1")!)));
+        Assert.Equal("s2e1", manager.NextDownloaded(third)?.Id);
+        Assert.Null(manager.NextDownloaded(season2));
+        Assert.Null(manager.PreviousDownloaded(first));
+        Assert.Equal("e1", manager.PreviousDownloaded(third)?.Id);
+        Assert.Equal("e3", manager.PreviousDownloaded(season2)?.Id);
     }
 
     [Fact]

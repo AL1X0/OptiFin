@@ -70,7 +70,7 @@ static void Handle(HttpListenerContext context, Catalog catalog)
             _ when path.EndsWith("/Items/Latest") => new JsonArray([.. catalog.Latest(q["ParentId"]).Select(i => (JsonNode?)i.DeepClone())]),
             "Shows/NextUp" => catalog.Result(catalog.NextUp(q["SeriesId"])),
             _ when path.StartsWith("Shows/") && path.EndsWith("/Seasons") => catalog.Result(catalog.Seasons(path.Split('/')[1])),
-            _ when path.StartsWith("Shows/") && path.EndsWith("/Episodes") => catalog.Result(catalog.Episodes(path.Split('/')[1], q["SeasonId"], q["StartItemId"])),
+            _ when path.StartsWith("Shows/") && path.EndsWith("/Episodes") => catalog.Result(catalog.Episodes(path.Split('/')[1], q["SeasonId"], q["StartItemId"], q["AdjacentTo"])),
             _ when path.StartsWith("Items/") && path.EndsWith("/Similar") => catalog.Result(catalog.Movies.Take(8)),
             _ when path.StartsWith("Items/") && path.EndsWith("/PlaybackInfo") => catalog.PlaybackInfo(path.Split('/')[1]),
             "Items/Filters2" => new JsonObject { ["Genres"] = new JsonArray([.. catalog.Genres.Select(g => (JsonNode?)new JsonObject { ["Id"] = g, ["Name"] = g })]) },
@@ -253,9 +253,17 @@ sealed class Catalog
     public IEnumerable<JsonObject> Latest(string? parentId) => parentId == "lib-series" ? Series : Movies.AsEnumerable().Reverse();
     public IEnumerable<JsonObject> Seasons(string id) => SeasonsOf.GetValueOrDefault(id) ?? [];
 
-    public IEnumerable<JsonObject> Episodes(string seriesId, string? seasonId, string? startItemId)
+    public IEnumerable<JsonObject> Episodes(string seriesId, string? seasonId, string? startItemId, string? adjacentTo = null)
     {
         var all = SeasonsOf.GetValueOrDefault(seriesId)?.SelectMany(s => EpisodesOf[(string)s["Id"]!]).ToList() ?? [];
+        if (adjacentTo != null)
+        {
+            var i = all.FindIndex(e => (string?)e["Id"] == adjacentTo);
+            if (i < 0) return [];
+            var from = Math.Max(0, i - 1);
+            var count = Math.Min(all.Count - from, i == 0 ? 2 : 3);
+            return all.GetRange(from, count);
+        }
         if (startItemId != null) return all.SkipWhile(e => (string?)e["Id"] != startItemId).Take(2);
         return seasonId == null ? all : all.Where(e => (string?)e["SeasonId"] == seasonId);
     }

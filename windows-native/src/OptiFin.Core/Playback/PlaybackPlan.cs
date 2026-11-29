@@ -120,7 +120,8 @@ public sealed record PlaybackExtras(
     IReadOnlyList<Chapter> Chapters,
     IReadOnlyList<MediaSegment> Segments,
     Media.MediaItem? NextEpisode,
-    TrickplayManifest? Trickplay = null)
+    TrickplayManifest? Trickplay = null,
+    Media.MediaItem? PreviousEpisode = null)
 {
     public static readonly PlaybackExtras Empty = new([], [], null);
 
