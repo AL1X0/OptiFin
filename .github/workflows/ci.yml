@@ -108,6 +108,14 @@ jobs:
           java-version: 17
           cache: gradle
       - run: chmod +x gradlew && ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      # En cas d'échec : rapport des tests et captures d'écran de l'interface.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: optifin-tv-tests
+          path: |
+            android-tv/app/build/reports/tests
+            android-tv/app/build/screens
 
   ios:
     name: IPA iOS (non signée)
