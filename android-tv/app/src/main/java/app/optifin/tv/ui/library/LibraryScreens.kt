@@ -76,7 +76,9 @@ fun LibrariesScreen(nav: AppNav) {
     var libraries by remember { mutableStateOf<List<MediaItem>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = null
         try {
             libraries = AppServices.media?.userViews()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -89,7 +91,7 @@ fun LibrariesScreen(nav: AppNav) {
         Text(L.t("Bibliothèques"), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = OF.Gutter, bottom = 20.dp))
         val list = libraries
         when {
-            list == null && error != null -> StatusMessage(error!!)
+            list == null && error != null -> StatusMessage(error!!, action = L.t("Réessayer"), onAction = { attempt++ })
             list == null -> Row(Modifier.padding(start = OF.Gutter), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 repeat(4) { Skeleton(Modifier.width(320.dp).aspectRatio(16f / 9f)) }
             }
@@ -144,7 +146,9 @@ fun LibraryScreen(id: String, nav: AppNav) {
     val grid = rememberLazyGridState()
     val firstFocus = remember { FocusRequester() }
 
-    LaunchedEffect(id) {
+    var attempt by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(id, attempt) {
+        if (query != null) return@LaunchedEffect
         try {
             val lib = AppServices.media?.item(id) ?: return@LaunchedEffect
             library = lib
@@ -234,7 +238,11 @@ fun LibraryScreen(id: String, nav: AppNav) {
         }
         Spacer(Modifier.height(12.dp))
         when {
-            error != null && items.isEmpty() -> StatusMessage(error!!, action = L.t("Réessayer"), onAction = { generation++; loading.clear(); loadPage(0) })
+            error != null && items.isEmpty() -> StatusMessage(error!!, action = L.t("Réessayer"), onAction = {
+                error = null
+                // Fiche de la bibliothèque jamais chargée : c'est elle qu'il faut redemander.
+                if (query == null) attempt++ else { generation++; loading.clear(); loadPage(0) }
+            })
             total == 0 -> StatusMessage(if ((q?.activeFilterCount ?: 0) > 0) L.t("Aucun titre ne correspond à ces filtres.") else L.t("Cette bibliothèque est vide."))
             else -> {
                 val pivot = remember { PivotSpec(0.18f) }

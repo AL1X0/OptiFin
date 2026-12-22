@@ -247,10 +247,19 @@ class MediaRepository(val api: JellyfinClient, val userId: String) {
         "Items/$id/Similar", listOf("UserId" to userId, "Limit" to "$limit", "Fields" to CARD_FIELDS),
     ).items)
 
-    suspend fun children(parentId: String, limit: Int = 300): List<MediaItem> = map(items(listOf(
-        "ParentId" to parentId, "SortBy" to "PremiereDate,SortName", "Limit" to "$limit", "Fields" to CARD_FIELDS,
-        "EnableImageTypes" to CARD_IMAGES, "ImageTypeLimit" to "1",
-    )).items)
+    /** Contenu complet d'une collection ou d'une playlist, page par page. */
+    suspend fun children(parentId: String, limit: Int = 300): List<MediaItem> {
+        val all = mutableListOf<BaseItemDto>()
+        while (true) {
+            val page = items(listOf(
+                "ParentId" to parentId, "SortBy" to "PremiereDate,SortName", "StartIndex" to "${all.size}", "Limit" to "$limit",
+                "Fields" to CARD_FIELDS, "EnableImageTypes" to CARD_IMAGES, "ImageTypeLimit" to "1",
+            ))
+            val received = page.items.orEmpty()
+            all += received
+            if (received.size < limit) return map(all)
+        }
+    }
 
     /** Filmographie d'une personne. */
     suspend fun credits(personId: String): List<MediaItem> = map(items(listOf(

@@ -34,6 +34,7 @@ import app.optifin.tv.core.settings.SubtitleBackground
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 enum class VideoFit(val label: String) { Fit(L.t("Adapté")), Zoom("Zoom"), Fill(L.t("Étiré")) }
 
@@ -141,27 +142,29 @@ class ExoEngine(context: Context) : PlaybackEngine {
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                _state.value = _state.value.copy(
-                    buffering = state == Player.STATE_BUFFERING,
-                    ended = state == Player.STATE_ENDED,
-                    durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: _state.value.durationMs,
-                )
+                _state.update {
+                    it.copy(
+                        buffering = state == Player.STATE_BUFFERING,
+                        ended = state == Player.STATE_ENDED,
+                        durationMs = player.duration.takeIf { d -> d != C.TIME_UNSET } ?: it.durationMs,
+                    )
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _state.value = _state.value.copy(playing = player.playWhenReady)
+                _state.update { it.copy(playing = player.playWhenReady) }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                _state.value = _state.value.copy(playing = playWhenReady)
+                _state.update { it.copy(playing = playWhenReady) }
             }
 
             override fun onRenderedFirstFrame() {
-                _state.value = _state.value.copy(ready = true)
+                _state.update { it.copy(ready = true) }
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                _state.value = _state.value.copy(videoWidth = videoSize.width, videoHeight = videoSize.height)
+                _state.update { it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height) }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -173,7 +176,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
             override fun onPlayerError(error: PlaybackException) {
                 AppLog.w("exo", "Erreur ${error.errorCodeName} : ${error.message} ${error.cause?.message ?: ""}")
-                _state.value = _state.value.copy(error = "${error.errorCodeName}${error.cause?.message?.let { " ($it)" } ?: ""}")
+                _state.update { it.copy(error = "${error.errorCodeName}${error.cause?.message?.let { " ($it)" } ?: ""}") }
             }
         })
     }
@@ -197,7 +200,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
                     .build()
             })
             .build()
-        _state.value = EngineState()
+        _state.value = EngineState(rate = _state.value.rate)
         player.setMediaItem(item, media.startMs)
         player.prepare()
         player.playWhenReady = true
@@ -234,7 +237,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
     override fun seek(positionMs: Long) = player.seekTo(positionMs.coerceAtLeast(0))
     override fun setRate(rate: Float) {
         player.setPlaybackSpeed(rate)
-        _state.value = _state.value.copy(rate = rate)
+        _state.update { it.copy(rate = rate) }
     }
 
     override fun selectAudio(ordinal: Int?) {
@@ -401,8 +404,11 @@ class MpvEngine(context: Context) : PlaybackEngine, MPVLib.EventObserver, MPVLib
         mpv.setOptionString("http-header-fields", "Authorization: ${media.authorization.replace(",", "\\,")}")
         mpv.setOptionString("user-agent", media.userAgent)
         externals = media.externalSubtitles
-        _state.value = EngineState()
+        // « pause » survit au changement de fichier : la nouvelle ouverture démarre toujours en lecture.
+        mpv.setPropertyBoolean("pause", false)
+        fileStarted = false
         started = false
+        _state.value = EngineState(playing = true, rate = _state.value.rate)
         if (!surfaceAttached) {
             pendingMedia = media
             return
@@ -419,6 +425,8 @@ class MpvEngine(context: Context) : PlaybackEngine, MPVLib.EventObserver, MPVLib
     }
 
     private var pendingExternalSelect: String? = null
+    /** Le fichier demandé en dernier est bien celui dont mpv parle. */
+    @Volatile private var fileStarted = false
 
     override fun play() = if (released) Unit else mpv.setPropertyBoolean("pause", false)
     override fun pause() = if (released) Unit else mpv.setPropertyBoolean("pause", true)
@@ -479,7 +487,7 @@ class MpvEngine(context: Context) : PlaybackEngine, MPVLib.EventObserver, MPVLib
     override fun poll() {
         if (released) return
         val dropped = (mpv.getPropertyInt("frame-drop-count") ?: 0) + (mpv.getPropertyInt("decoder-frame-drop-count") ?: 0)
-        _state.value = _state.value.copy(droppedFrames = dropped)
+        _state.update { it.copy(droppedFrames = dropped) }
     }
 
     /**
@@ -552,45 +560,48 @@ class MpvEngine(context: Context) : PlaybackEngine, MPVLib.EventObserver, MPVLib
 
     override fun eventProperty(property: String, value: Long) {
         when (property) {
-            "video-params/w" -> _state.value = _state.value.copy(videoWidth = value.toInt())
-            "video-params/h" -> _state.value = _state.value.copy(videoHeight = value.toInt())
+            "video-params/w" -> _state.update { it.copy(videoWidth = value.toInt()) }
+            "video-params/h" -> _state.update { it.copy(videoHeight = value.toInt()) }
         }
     }
 
     override fun eventProperty(property: String, value: Double) {
         when (property) {
-            "time-pos" -> _state.value = _state.value.copy(positionMs = (value * 1000).toLong())
-            "duration" -> _state.value = _state.value.copy(durationMs = (value * 1000).toLong())
-            "demuxer-cache-time" -> _state.value = _state.value.copy(bufferedMs = (value * 1000).toLong())
-            "speed" -> _state.value = _state.value.copy(rate = value.toFloat())
+            "time-pos" -> _state.update { it.copy(positionMs = (value * 1000).toLong()) }
+            "duration" -> _state.update { it.copy(durationMs = (value * 1000).toLong()) }
+            "demuxer-cache-time" -> _state.update { it.copy(bufferedMs = (value * 1000).toLong()) }
+            "speed" -> _state.update { it.copy(rate = value.toFloat()) }
         }
     }
 
     override fun eventProperty(property: String, value: Boolean) {
         when (property) {
-            "pause" -> _state.value = _state.value.copy(playing = !value)
-            "paused-for-cache" -> _state.value = _state.value.copy(buffering = value)
-            "eof-reached" -> if (value && started) _state.value = _state.value.copy(ended = true)
+            "pause" -> _state.update { it.copy(playing = !value) }
+            "paused-for-cache" -> _state.update { it.copy(buffering = value) }
+            "eof-reached" -> if (started) _state.update { it.copy(ended = value) }
         }
     }
 
     override fun eventProperty(property: String, value: String) {
-        if (property == "hwdec-current") _state.value = _state.value.copy(decoder = value)
+        if (property == "hwdec-current") _state.update { it.copy(decoder = value) }
     }
 
     override fun event(eventId: Int) {
         when (eventId) {
+            MPV_EVENT_START_FILE -> fileStarted = true
             MPV_EVENT_FILE_LOADED -> {
+                fileStarted = true
                 pendingExternalSelect?.let { id ->
                     pendingExternalSelect = null
                     selectSubtitle(null, id)
                 }
             }
-            MPV_EVENT_PLAYBACK_RESTART -> {
+            MPV_EVENT_PLAYBACK_RESTART -> if (fileStarted) {
                 started = true
-                _state.value = _state.value.copy(ready = true, buffering = false)
+                _state.update { it.copy(ready = true, buffering = false) }
             }
-            MPV_EVENT_END_FILE -> if (!started) _state.value = _state.value.copy(error = L.t("mpv n’a pas pu ouvrir ce fichier"))
+            // Fin de l'ancien fichier quand un autre le remplace : pas une erreur du nouveau.
+            MPV_EVENT_END_FILE -> if (fileStarted && !started) _state.update { it.copy(error = L.t("mpv n’a pas pu ouvrir ce fichier")) }
         }
     }
 
@@ -608,6 +619,7 @@ class MpvEngine(context: Context) : PlaybackEngine, MPVLib.EventObserver, MPVLib
         const val MPV_FORMAT_FLAG = 3
         const val MPV_FORMAT_INT64 = 4
         const val MPV_FORMAT_DOUBLE = 5
+        const val MPV_EVENT_START_FILE = 6
         const val MPV_EVENT_END_FILE = 7
         const val MPV_EVENT_FILE_LOADED = 8
         const val MPV_EVENT_PLAYBACK_RESTART = 21

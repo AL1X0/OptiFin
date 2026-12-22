@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class PlayerPhase { Preparing, Playing, Error, Closed }
@@ -78,7 +80,17 @@ class PlayerController(
     val state: StateFlow<PlayerUiState> = _state
     private val failures = mutableListOf<String>()
     private var chain: List<EngineDecision> = emptyList()
-    private var attempt = 0
+    /** Routes (moteur + mode) déjà en échec : jamais reprises pendant cette lecture. */
+    private val failedRoutes = mutableListOf<EngineDecision>()
+    /** Une seule opération de moteur à la fois (démarrage, repli, piste, reprise). */
+    private val engineLock = Mutex()
+    private var launchId = 0
+    private val cuts = CutDetector()
+    private val seeks = SeekAccumulator()
+    /** Dernière position connue, gardée quand le moteur est rouvert. */
+    private var lastPosition = 0L
+    private var partyReady = false
+    private var rate = 1f
     private var startMs = 0L
     private var reported = false
     private var lastReport = 0L
@@ -87,6 +99,7 @@ class PlayerController(
     private var upNextDismissed = false
     private var startupJob: Job? = null
     private var tickJob: Job? = null
+    private var reportJob: Job? = null
     private var closed = false
     private val started = System.currentTimeMillis()
 
@@ -117,6 +130,8 @@ class PlayerController(
 
     /** Lecture lancée par une soirée : synchronisation avec le groupe. */
     private fun setupParty() {
+        if (partyReady) return // « Réessayer » : les abonnements au groupe sont déjà en place
+        partyReady = true
         scope.launch { WatchParty.remoteCommands.collect(::applyRemote) }
         val start = if (partyMode) WatchParty.partyFor(itemId) else null
         val client = WatchParty.syncClient
@@ -184,19 +199,19 @@ class PlayerController(
     val engine: PlaybackEngine? get() = _state.value.engine
 
     fun start() {
-        scope.launch { prepare() }
+        scope.launch { engineLock.withLock { prepare() } }
     }
 
     private fun mark(step: String) = AppLog.i("player", "Démarrage +${System.currentTimeMillis() - started} ms : $step")
 
-    private suspend fun prepare() {
+    private suspend fun prepare(resumeAt: Long? = null) {
         val media = AppServices.media ?: return
         val playback = AppServices.playback ?: return
         try {
             val item = media.item(itemId)
             _state.value = _state.value.copy(item = item)
             setupParty()
-            startMs = party?.startMs ?: startAtMs ?: if (fromStart) 0 else item.resumeMs
+            startMs = resumeAt ?: party?.startMs ?: startAtMs ?: if (fromStart) 0 else item.resumeMs
             val settings = AppServices.settings.value
             val caps = AppServices.capabilities
             // Sonde : profil mpv (tout en lecture directe) pour connaître la source réelle.
@@ -208,7 +223,7 @@ class PlayerController(
             ))
             selection.trace.forEach { AppLog.i("selector", it) }
             chain = selection.chain
-            attempt = 0
+            failedRoutes.clear()
             _state.value = _state.value.copy(selection = selection)
             mark("fiche et plan prêts (${selection.primary.label})")
             scope.launch {
@@ -234,14 +249,24 @@ class PlayerController(
         } else {
             playback.prepare(itemId, startMs, decision, AppServices.capabilities, settings.effectiveMaxBitrate, audio, subtitle, mediaSourceId ?: probe?.mediaSourceId ?: _state.value.plan?.mediaSourceId)
         }
-        AppLog.i("player", "« ${_state.value.item?.name} » → ${decision.label}${if (attempt > 0) " (repli n° $attempt)" else ""} : ${decision.reason}\n" +
+        AppLog.i("player", "« ${_state.value.item?.name} » → ${decision.label}${if (failedRoutes.isNotEmpty()) " (repli n° ${failedRoutes.size})" else ""} : ${decision.reason}\n" +
             "  serveur : ${plan.method.label}, conteneur ${plan.container ?: "?"}, vidéo ${plan.videoCodec ?: "?"}, " +
             "débit ${plan.bitrate?.let { "%.1f Mb/s".format(it / 1e6) } ?: "?"}\n" +
             "  audio : ${plan.currentAudio?.label ?: "—"}, sous-titres : ${plan.currentSubtitle?.label ?: "aucun"}")
+        // Ancien transcodage arrêté tout de suite : il occuperait le serveur pour rien.
+        _state.value.plan?.takeIf { it.method == PlayMethod.Transcode && it.playSessionId != plan.playSessionId }
+            ?.let { old -> AppServices.scope.launch { playback.stopEncoding(old) } }
+        launchId++
+        startupJob?.cancel()
+        tickJob?.cancel()
+        lastPosition = startMs
         val previous = _state.value.engine
         val engine = if (previous != null && previous.name == engineName(decision.engine)) previous else {
-            previous?.release()
-            if (previous != null) delay(300) // décodeur rendu au système (une seule instance 4K sur bien des TV)
+            if (previous != null) {
+                _state.value = _state.value.copy(engine = null)
+                previous.release()
+                delay(300)
+            } // décodeur rendu au système (une seule instance 4K sur bien des TV)
             if (decision.engine == EngineKind.Native) ExoEngine(context) else MpvEngine(context)
         }
         engine.setSubtitleStyle(SubtitleStyle(settings.subtitleScale, settings.subtitleBackground))
@@ -249,6 +274,7 @@ class PlayerController(
         _state.value = _state.value.copy(engine = engine, plan = plan, decision = decision, phase = PlayerPhase.Playing, error = null)
         engine.open(mediaFor(plan, startMs))
         if (_state.value.subtitleDelayMs != 0L) engine.setSubtitleDelay(_state.value.subtitleDelayMs)
+        if (rate != 1f) engine.setRate(rate)
         if (_state.value.audioDelayMs != 0L) engine.setAudioDelay(_state.value.audioDelayMs)
         mark("moteur ${engine.name} prêt")
         watchStartup(engine)
@@ -278,7 +304,7 @@ class PlayerController(
 
     /** Pas d'image dans le délai, ou erreur avant la première image : repli suivant. */
     private fun watchStartup(engine: PlaybackEngine) {
-        startupJob?.cancel()
+        val id = launchId
         startupJob = scope.launch {
             val deadline = System.currentTimeMillis() + 25_000
             while (isActive && System.currentTimeMillis() < deadline) {
@@ -289,21 +315,25 @@ class PlayerController(
                     return@launch
                 }
                 if (s.error != null) {
-                    startupFailure(s.error)
+                    startupFailed(id, s.error)
                     return@launch
                 }
                 delay(100)
             }
-            if (isActive) startupFailure("aucune image après 25 s")
+            if (isActive) startupFailed(id, "aucune image après 25 s")
         }
+    }
+
+    private fun startupFailed(id: Int, message: String) {
+        scope.launch { engineLock.withLock { if (id == launchId) startupFailure(message) } }
     }
 
     private suspend fun startupFailure(message: String) {
         val decision = _state.value.decision ?: return
         failures += "${decision.label} : $message"
         AppLog.w("player", "Échec au démarrage — ${decision.label} : $message")
-        attempt++
-        val next = chain.getOrNull(attempt)
+        failedRoutes += decision
+        val next = chain.firstOrNull { d -> failedRoutes.none(d::sameRoute) }
         if (next == null) {
             fail(L.t("Le lecteur n’a pas pu lire ce fichier."), failures.joinToString("\n"))
             return
@@ -313,6 +343,8 @@ class PlayerController(
         val plan = _state.value.plan
         try {
             launch(next, plan?.audioIndex, plan?.subtitleIndex)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             fail(e.userMessage(), e.message)
         }
@@ -332,7 +364,52 @@ class PlayerController(
         }
     }
 
+    /** Coupure en cours de lecture : même flux rouvert là où il s'est arrêté, en insistant un peu. */
+    private fun recover(why: String) {
+        val id = launchId
+        val position = lastPosition
+        cuts.recovering(position)
+        AppLog.w("player", "Lecture coupée à ${position / 1000} s ($why) : reprise")
+        _state.value = _state.value.copy(notice = L.t("Connexion perdue. Reprise de la lecture…"))
+        scope.launch {
+            engineLock.withLock {
+                if (id != launchId) return@withLock
+                val decision = _state.value.decision ?: return@withLock
+                val plan = _state.value.plan
+                var wait = 1_000L
+                while (true) {
+                    try {
+                        startMs = position
+                        launch(decision, plan?.audioIndex, plan?.subtitleIndex)
+                        return@withLock
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (wait > 8_000) {
+                            fail(e.userMessage(), e.message)
+                            return@withLock
+                        }
+                        delay(wait)
+                        wait *= 2
+                    }
+                }
+            }
+        }
+    }
+
+    /** Erreur du moteur après la première image. */
+    private fun playbackError(message: String) {
+        if (cuts.canRecover(lastPosition)) recover(message)
+        else {
+            // Déjà repris au même endroit : ce moteur bute sur ce passage, on essaie le suivant.
+            startMs = lastPosition
+            startupFailed(launchId, message)
+        }
+    }
+
     private fun fail(message: String, technical: String?) {
+        tickJob?.cancel()
+        engine?.pause()
         AppLog.e("player", "Lecture impossible : $message${technical?.let { "\n$it" } ?: ""}")
         _state.value = _state.value.copy(phase = PlayerPhase.Error, error = message, technicalError = technical)
     }
@@ -346,6 +423,11 @@ class PlayerController(
                 engine.poll()
                 val s = engine.state.value
                 val plan = _state.value.plan
+                if (s.ready && s.positionMs > 0) lastPosition = s.positionMs
+                if (s.ready && s.error != null) {
+                    playbackError(s.error)
+                    break
+                }
                 sync?.let { sp ->
                     sp.onBuffering(s.buffering && s.ready)
                     val target = awaitedSeek
@@ -358,15 +440,16 @@ class PlayerController(
                 if (s.ready && plan != null) {
                     val now = System.currentTimeMillis()
                     val paused = !s.playing
-                    if (paused != lastPaused || now - lastReport > 10_000) {
+                    // À part : un serveur lent ne doit figer ni la barre de lecture ni la soirée.
+                    if ((paused != lastPaused || now - lastReport > 10_000) && reportJob?.isActive != true) {
                         lastPaused = paused
                         lastReport = now
-                        AppServices.playback?.reportProgress(plan, s.positionMs, paused)
+                        reportJob = scope.launch { AppServices.playback?.reportProgress(plan, s.positionMs, paused) }
                     }
                     updateSegments(s.positionMs, s.durationMs)
                 }
                 if (s.ended && s.ready) {
-                    onEnded()
+                    if (cuts.isCut(lastPosition, s.durationMs)) recover("flux terminé trop tôt") else onEnded()
                     break
                 }
                 delay(250)
@@ -377,7 +460,7 @@ class PlayerController(
     private fun updateSegments(position: Long, duration: Long) {
         val extras = _state.value.extras
         val segment = extras.skippableAt(position)?.takeIf { it !in skipped }
-        if (segment != null && AppServices.settings.value.autoSkipSegments) {
+        if (segment != null && sync == null && AppServices.settings.value.autoSkipSegments) {
             skipped += segment
             engine?.seek(segment.endMs)
             AppServices.notice("${segment.type.skipLabel.removePrefix(if (L.isEnglish) "Skip " else "Passer ").replaceFirstChar { it.uppercase() }} ${if (L.isEnglish) "skipped" else "passé"}")
@@ -405,13 +488,19 @@ class PlayerController(
         if (e.state.value.playing) e.pause() else e.play()
     }
 
+    /** Touches « Lecture » et « Pause » séparées de certaines télécommandes. */
+    fun setPlaying(playing: Boolean) {
+        if (engine?.state?.value?.playing != playing) togglePlay()
+    }
+
     fun seekBy(deltaMs: Long) {
         val e = engine ?: return
         val s = e.state.value
-        seekTo((s.positionMs + deltaMs).coerceIn(0, maxOf(0, s.durationMs - 1000)))
+        seekTo(seeks.next(s.positionMs, deltaMs, s.durationMs))
     }
 
     fun seekTo(positionMs: Long) {
+        seeks.remember(positionMs)
         sync?.let { s ->
             scope.launch { runCatching { s.requestSeek(positionMs.coerceAtLeast(0)) } }
             return
@@ -422,7 +511,7 @@ class PlayerController(
     fun skipSegment() {
         val segment = _state.value.segment ?: return
         skipped += segment
-        engine?.seek(segment.endMs)
+        seekTo(segment.endMs)
         _state.value = _state.value.copy(segment = null)
     }
 
@@ -436,7 +525,10 @@ class PlayerController(
         onPlayNext?.invoke(next.id)
     }
 
-    fun setRate(rate: Float) = engine?.setRate(rate)
+    fun setRate(rate: Float) {
+        this.rate = rate
+        engine?.setRate(rate)
+    }
 
     fun setFit(fit: VideoFit) {
         engine?.setFit(fit)
@@ -460,11 +552,12 @@ class PlayerController(
 
     /**
      * Changement de piste : lecture directe → changement local par le moteur ; sinon nouveau plan
-     * du serveur à la position courante (transcodage avec la nouvelle piste).
+     * du serveur à la position courante (transcodage avec la nouvelle piste). Tout est lu dans le
+     * verrou : deux changements rapprochés s'ajoutent au lieu de s'annuler.
      */
-    fun selectTrack(type: TrackType, track: MediaTrack?) {
-        val plan = _state.value.plan ?: return
-        val engine = engine ?: return
+    fun selectTrack(type: TrackType, track: MediaTrack?) = exclusive {
+        val plan = _state.value.plan ?: return@exclusive
+        val engine = engine ?: return@exclusive
         val audio = if (type == TrackType.Audio) track?.index else plan.audioIndex
         val subtitle = if (type == TrackType.Subtitle) track?.index else plan.subtitleIndex
         val local = when {
@@ -476,64 +569,75 @@ class PlayerController(
             if (type == TrackType.Audio) engine.selectAudio(track?.let(plan::embeddedOrdinal))
             else engine.selectSubtitle(track?.let(plan::embeddedOrdinal), track?.takeIf { plan.embeddedOrdinal(it) == null }?.let { "ext${it.index}" })
             _state.value = _state.value.copy(plan = plan.copy(audioIndex = audio, subtitleIndex = subtitle))
-            return
+            return@exclusive
         }
-        val position = engine.state.value.positionMs
-        startMs = position
+        val decision = _state.value.decision ?: return@exclusive
+        startMs = currentPosition()
+        _state.value = _state.value.copy(notice = L.t("Changement de piste…"))
+        launch(decision, audio, subtitle)
+    }
+
+    private fun currentPosition(): Long = engine?.state?.value?.takeIf { it.ready }?.positionMs ?: lastPosition
+
+    /** Action sur le moteur, après celles en cours ; un échec garde la lecture et l'annonce. */
+    private fun exclusive(action: suspend () -> Unit) {
         scope.launch {
-            try {
-                _state.value = _state.value.copy(notice = L.t("Changement de piste…"))
-                val decision = _state.value.decision ?: return@launch
-                launch(decision, audio, subtitle)
-            } catch (e: Exception) {
-                AppServices.notice(e.userMessage())
+            engineLock.withLock {
+                try {
+                    action()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(notice = null)
+                    AppServices.notice(e.userMessage())
+                }
             }
         }
     }
 
     /** Moteur imposé pour cette lecture (menu Réglages du lecteur). */
-    fun switchEngine(kind: EngineKind) {
-        val plan = _state.value.plan ?: return
-        startMs = engine?.state?.value?.positionMs ?: startMs
-        val decision = EngineDecision(kind, if (kind == EngineKind.Mpv) Delivery.DirectPlay else Delivery.DirectPlay, reason = "choisi pendant la lecture")
-        scope.launch {
-            try {
-                _state.value = _state.value.copy(notice = L.f("Bascule vers {0}…", kind.label))
-                launch(decision, plan.audioIndex, plan.subtitleIndex)
-            } catch (e: Exception) {
-                AppServices.notice(e.userMessage())
-            }
-        }
+    fun switchEngine(kind: EngineKind) = exclusive {
+        val plan = _state.value.plan ?: return@exclusive
+        startMs = currentPosition()
+        val decision = EngineDecision(kind, Delivery.DirectPlay, reason = "choisi pendant la lecture")
+        failedRoutes.removeAll(decision::sameRoute)
+        _state.value = _state.value.copy(notice = L.f("Bascule vers {0}…", kind.label))
+        launch(decision, plan.audioIndex, plan.subtitleIndex)
     }
 
     /** Sous-titre téléchargé sur le serveur : nouveau plan (nouvelle piste sélectionnée), même position. */
-    fun reloadAfterSubtitleDownload() {
-        val plan = _state.value.plan ?: return
-        val decision = _state.value.decision ?: return
-        startMs = engine?.state?.value?.positionMs ?: startMs
-        scope.launch {
-            try {
-                val settings = AppServices.settings.value
-                val fresh = AppServices.playback?.prepare(itemId, startMs, decision, AppServices.capabilities, settings.effectiveMaxBitrate, plan.audioIndex, null, mediaSourceId ?: plan.mediaSourceId) ?: return@launch
-                val newest = fresh.subtitleTracks.maxByOrNull { it.index }
-                launch(decision, plan.audioIndex, newest?.index)
-            } catch (e: Exception) {
-                AppServices.notice(e.userMessage())
-            }
-        }
+    fun reloadAfterSubtitleDownload() = exclusive {
+        val plan = _state.value.plan ?: return@exclusive
+        val decision = _state.value.decision ?: return@exclusive
+        startMs = currentPosition()
+        val settings = AppServices.settings.value
+        val fresh = AppServices.playback?.prepare(itemId, startMs, decision, AppServices.capabilities, settings.effectiveMaxBitrate, plan.audioIndex, null, mediaSourceId ?: plan.mediaSourceId) ?: return@exclusive
+        val newest = fresh.subtitleTracks.maxByOrNull { it.index }
+        launch(decision, plan.audioIndex, newest?.index)
     }
 
+    /** « Réessayer » : tout repart de zéro, à la position atteinte. */
     fun retry() {
         if (closed) return
+        val id = ++launchId
         startupJob?.cancel()
         tickJob?.cancel()
-        val previous = _state.value.engine
-        previous?.release()
-        failures.clear()
-        _state.value = PlayerUiState(fit = _state.value.fit)
         scope.launch {
-            if (previous != null) delay(300) // décodeur rendu au système (une seule instance 4K sur bien des TV)
-            prepare()
+            engineLock.withLock {
+                if (id != launchId || closed) return@withLock
+                val old = _state.value
+                val resumeAt = lastPosition.takeIf { it > 0 }
+                old.plan?.takeIf { reported }?.let { plan ->
+                    reported = false
+                    AppServices.scope.launch { AppServices.playback?.reportStopped(plan, lastPosition, failed = true) }
+                }
+                failures.clear()
+                cuts.reset()
+                _state.value = PlayerUiState(fit = old.fit, subtitleDelayMs = old.subtitleDelayMs, audioDelayMs = old.audioDelayMs, party = old.party)
+                old.engine?.release()
+                if (old.engine != null) delay(300) // décodeur rendu au système (une seule instance 4K sur bien des TV)
+                prepare(resumeAt)
+            }
         }
     }
 
@@ -545,7 +649,8 @@ class PlayerController(
         tickJob?.cancel()
         val engine = _state.value.engine
         val plan = _state.value.plan
-        val position = engine?.state?.value?.positionMs ?: 0
+        // Moteur en cours de réouverture : sa position vaut 0, celle d'avant fait foi.
+        val position = engine?.state?.value?.takeIf { it.ready }?.positionMs ?: lastPosition
         engine?.pause()
         _state.value = _state.value.copy(phase = PlayerPhase.Closed)
         val leavingHost = sync != null && !stoppedByParty

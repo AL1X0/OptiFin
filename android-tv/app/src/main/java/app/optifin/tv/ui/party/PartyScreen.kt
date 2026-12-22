@@ -110,7 +110,7 @@ fun PartyScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
                 }
                 item { Text(L.t("Soirées en cours"), style = MaterialTheme.typography.titleSmall, color = OF.TextTertiary, modifier = Modifier.padding(start = 12.dp, top = 16.dp)) }
                 val list = groups
-                if (list == null) item { Text("Recherche…", style = MaterialTheme.typography.bodyMedium, color = OF.TextTertiary, modifier = Modifier.padding(12.dp)) }
+                if (list == null) item { Text(L.t("Recherche…"), style = MaterialTheme.typography.bodyMedium, color = OF.TextTertiary, modifier = Modifier.padding(12.dp)) }
                 else if (list.isEmpty()) item { Text(L.t("Aucune soirée pour l’instant."), style = MaterialTheme.typography.bodyMedium, color = OF.TextTertiary, modifier = Modifier.padding(12.dp)) }
                 else items(list, key = { it.id }) { party ->
                     MenuRow(party.name, { run { WatchParty.join(party.id) } }, icon = Icons.Rounded.Groups,

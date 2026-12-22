@@ -133,6 +133,10 @@ class CoreTest {
         s = EngineSelector.select(SelectionRequest(source("mkv", VideoInfo("vc1", width = 1920)), tv4k))
         assertEquals(EngineKind.Mpv, s.primary.engine)
 
+        // H.264 10 bits (animés) : jamais le décodeur de la TV.
+        s = EngineSelector.select(SelectionRequest(source("mkv", VideoInfo("h264", bitDepth = 10, width = 1920)), tv4k))
+        assertEquals(EngineKind.Mpv, s.primary.engine)
+
         // Débit au-delà de la limite : transcodage.
         s = EngineSelector.select(SelectionRequest(source("mkv", VideoInfo("h264", width = 1920), bitrate = 80_000_000), tv4k, maxBitrate = 20_000_000))
         assertEquals(Delivery.Transcode, s.primary.delivery)

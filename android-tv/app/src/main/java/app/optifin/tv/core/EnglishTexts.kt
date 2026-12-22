@@ -71,6 +71,8 @@ val EnglishTexts: Map<String, String> = mapOf(
     "Connexion non chiffrée : mot de passe et jeton passent en clair sur le réseau." to "Unencrypted connection: password and token are sent in plain text over the network.",
 
     // Lecteur
+    "Connexion perdue. Reprise de la lecture…" to "Connection lost. Resuming playback…", "Votre session a expiré. Reconnectez-vous." to "Your session has expired. Sign in again.",
+    "Le téléchargement est incomplet ou abîmé. Réessayez." to "The download is incomplete or damaged. Try again.", "Épisodes indisponibles." to "Episodes unavailable.",
     "Lecture directe" to "Direct play", "Transcodage" to "Transcoding", "Natif" to "Native", "Automatique" to "Automatic", "Lecteur natif" to "Native player",
     "Automatique (mpv)" to "Automatic (mpv)", "Incruster (serveur)" to "Burn in (server)",
     "Passer l’intro" to "Skip intro", "Passer le récapitulatif" to "Skip recap", "Passer l’aperçu" to "Skip preview", "Passer la publicité" to "Skip ad", "Passer le générique" to "Skip credits",

@@ -20,7 +20,10 @@ object WatchNext {
     @SuppressLint("RestrictedApi")
     suspend fun update(context: Context, resume: List<MediaItem>, nextUp: List<MediaItem>, images: ImageUrls?) = withContext(Dispatchers.IO) {
         try {
-            clear(context)
+            // Vignettes déjà présentes mises à jour sur place : la rangée ne clignote plus et celles
+            // que l'utilisateur a retirées ne reviennent pas à chaque ouverture de l'accueil.
+            val existing = existing(context)
+            val kept = mutableSetOf<Long>()
             val now = System.currentTimeMillis()
             val entries = resume.map { it to TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE } +
                 nextUp.map { it to TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT }
@@ -43,12 +46,45 @@ object WatchNext {
                     item.indexNumber?.let { builder.setEpisodeNumber(it) }
                     builder.setEpisodeTitle(item.name)
                 }
-                context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, builder.build().toContentValues())
+                val values = builder.build().toContentValues()
+                val current = existing[item.id]
+                when {
+                    current == null -> context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
+                    // Retirée par l'utilisateur, puis reprise depuis : elle revient.
+                    !current.visible && current.positionMs != item.resumeMs -> {
+                        delete(context, current.id)
+                        context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
+                    }
+                    else -> {
+                        kept += current.id
+                        if (current.visible) context.contentResolver.update(uri(current.id), values, null, null)
+                    }
+                }
             }
+            existing.values.filter { it.id !in kept }.forEach { delete(context, it.id) }
         } catch (e: Exception) {
             // Lanceur sans « Continuer à regarder » (certains appareils) : sans conséquence.
             AppLog.d("watchnext", "Rangée « Continuer à regarder » indisponible : ${e.message}")
         }
+    }
+
+    private class Entry(val id: Long, val visible: Boolean, val positionMs: Long)
+
+    private fun uri(id: Long) = ContentUris.withAppendedId(TvContractCompat.WatchNextPrograms.CONTENT_URI, id)
+
+    private fun delete(context: Context, id: Long) = context.contentResolver.delete(uri(id), null, null)
+
+    private fun existing(context: Context): Map<String, Entry> {
+        val out = HashMap<String, Entry>()
+        val columns = arrayOf("_id", "internal_provider_id", "browsable", "last_playback_position_millis")
+        context.contentResolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, columns, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val entry = Entry(c.getLong(0), c.getInt(2) != 0, c.getLong(3))
+                // Doublon laissé par une ancienne version : un seul gardé.
+                out.put(c.getString(1) ?: "?${entry.id}", entry)?.let { delete(context, it.id) }
+            }
+        }
+        return out
     }
 
     /** Retire les vignettes d'OptiFin (seules celles de l'appli sont visibles par elle). */
