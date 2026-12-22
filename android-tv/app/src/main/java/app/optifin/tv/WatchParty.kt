@@ -115,7 +115,17 @@ object WatchParty {
             }
             is UserJoined -> AppServices.notice(L.f("{0} a rejoint la soirée", message.userName))
             is UserLeft -> AppServices.notice(L.f("{0} a quitté la soirée", message.userName))
-            is SyncPlayError -> AppServices.notice(message.userMessage)
+            is SyncPlayError -> {
+                // Demande refusée : on ne devient pas hôte à la prochaine soirée rejointe.
+                creating = false
+                launching = false
+                if (message.kind == "NotInGroup" || message.kind == "GroupDoesNotExist") {
+                    openedPlaylistItem = null
+                    pending = null
+                    resetHost()
+                }
+                AppServices.notice(message.userMessage)
+            }
             is StateChanged -> _states.tryEmit(message.state)
             is CommandReceived -> {
                 val c = message.command
@@ -154,12 +164,15 @@ object WatchParty {
 
     suspend fun list(): List<GroupInfo> = client?.list() ?: emptyList()
 
-    suspend fun create(name: String) = safe {
+    suspend fun create(name: String) = safe(onFailure = { creating = false }) {
         creating = true
         client?.create(name)
     }
 
-    suspend fun join(groupId: String) = safe { client?.join(groupId) }
+    suspend fun join(groupId: String) = safe {
+        creating = false
+        client?.join(groupId)
+    }
 
     suspend fun leave() = safe {
         client?.leave()
@@ -169,7 +182,7 @@ object WatchParty {
     }
 
     /** Lance un titre pour toute la soirée (chacun l'ouvre à cette position). */
-    suspend fun play(itemId: String, startMs: Long) = safe {
+    suspend fun play(itemId: String, startMs: Long) = safe(onFailure = { launching = false }) {
         AppLog.i("syncplay", "Lancement pour la soirée : $itemId")
         launching = true
         client?.setQueue(listOf(itemId), 0, startMs)
@@ -180,15 +193,16 @@ object WatchParty {
         if (!isHost) return
         AppLog.i("syncplay", "L’hôte quitte la lecture : arrêt pour la soirée")
         stopping = true
-        safe { client?.stop() }
+        safe(onFailure = { stopping = false }) { client?.stop() }
     }
 
-    private suspend fun safe(action: suspend () -> Unit) {
+    private suspend fun safe(onFailure: () -> Unit = {}, action: suspend () -> Unit) {
         try {
             action()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            onFailure()
             AppLog.w("syncplay", e.message ?: "erreur")
             AppServices.notice(e.userMessage())
         }

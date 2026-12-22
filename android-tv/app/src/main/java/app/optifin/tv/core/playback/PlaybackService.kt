@@ -269,6 +269,12 @@ class PlaybackService(private val api: JellyfinClient, private val userId: Strin
         )))
     }
 
+    /** Arrête un transcodage devenu inutile (piste ou moteur changé). */
+    suspend fun stopEncoding(plan: PlaybackPlan) = safeReport("arrêt du transcodage") {
+        fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        api.deleteUnit("Videos/ActiveEncodings?deviceId=${q(api.identity.deviceId)}&playSessionId=${q(plan.playSessionId ?: return@safeReport)}")
+    }
+
     /** Rapports au mieux : une coupure réseau n'interrompt jamais la lecture. */
     private suspend fun safeReport(what: String, call: suspend () -> Unit) {
         try {

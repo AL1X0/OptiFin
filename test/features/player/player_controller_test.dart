@@ -15,6 +15,7 @@ import 'package:optifin/features/player/domain/device_capabilities.dart';
 import 'package:optifin/features/player/domain/playback_engine.dart';
 import 'package:optifin/features/player/domain/playback_extras.dart';
 import 'package:optifin/features/player/domain/playback_plan.dart';
+import 'package:optifin/features/player/domain/playback_reporter.dart';
 import 'package:optifin/features/player/presentation/player_controller.dart';
 import 'package:optifin/features/player/presentation/player_screen.dart';
 import 'package:optifin/features/settings/domain/app_settings.dart';
@@ -76,6 +77,7 @@ void main() {
           const ClientIdentity(clientName: 'OptiFin', deviceName: 'T', deviceId: 'd', version: '1'),
         ),
         playbackRepositoryProvider.overrideWithValue(playback),
+        responseCacheProvider.overrideWithValue(MemoryCache()),
         playbackExtrasRepositoryProvider.overrideWithValue(extras),
         mediaRepositoryProvider.overrideWithValue(FakeMediaRepository(movie)),
         playbackEngineFactoryProvider.overrideWithValue((_) async => engine),
@@ -170,12 +172,100 @@ void main() {
 
   test('fin de lecture → rapport stop, moteur libéré, phase closed', () async {
     container = build();
-    final c = await start(container);
+    final c = await start(container, at: const Duration(hours: 1, minutes: 59, seconds: 50));
     engine.fire(const PlaybackCompleted());
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(c.state.phase, PlayerPhase.closed);
     expect(playback.reports.last, startsWith('stopped@'));
     expect(engine.disposed, isTrue);
+  });
+
+  group('coupure en cours de lecture', () {
+    Future<void> pump() => Future<void>.delayed(const Duration(milliseconds: 80));
+
+    test('« fin » loin de la fin → le flux est rouvert à la position atteinte', () async {
+      container = build();
+      extras.extras = const PlaybackExtras(nextEpisode: nextEpisode);
+      final c = await start(container, at: Duration.zero);
+      engine.emit(engine.snapshot.copyWith(position: const Duration(minutes: 20)));
+      await pump();
+      engine.fire(const PlaybackCompleted());
+      await pump();
+      expect(c.state.phase, PlayerPhase.playing);
+      expect(c.state.nextItemId, isNull, reason: 'pas d’épisode suivant sur une coupure');
+      expect(engine.opened, hasLength(2));
+      expect(engine.opened.last.start, const Duration(minutes: 20));
+      expect(playback.reports.where((r) => r.startsWith('stopped')), isEmpty);
+    });
+
+    test('même fin juste après la reprise : le fichier s’arrête vraiment là', () async {
+      container = build();
+      final c = await start(container, at: Duration.zero);
+      engine.emit(engine.snapshot.copyWith(position: const Duration(minutes: 20)));
+      await pump();
+      engine.fire(const PlaybackCompleted());
+      await pump();
+      engine.fire(const PlaybackCompleted());
+      await pump();
+      expect(c.state.phase, PlayerPhase.closed);
+      expect(engine.opened, hasLength(2));
+    });
+
+    test('erreur du moteur : une reprise, puis l’écran d’erreur, puis « Réessayer »', () async {
+      container = build();
+      final c = await start(container, at: Duration.zero);
+      engine.emit(engine.snapshot.copyWith(position: const Duration(minutes: 20)));
+      await pump();
+      engine.fire(const PlaybackFailed('réseau'));
+      await pump();
+      expect(c.state.phase, PlayerPhase.playing);
+      engine.fire(const PlaybackFailed('réseau'));
+      await pump();
+      expect(c.state.phase, PlayerPhase.error);
+      await c.retry();
+      await pump();
+      expect(c.state.phase, PlayerPhase.playing);
+      expect(engine.opened.last.start, const Duration(minutes: 20));
+      expect(playback.reports.last, 'start@1200');
+    });
+  });
+
+  test('sans serveur : la position est gardée sur l’appareil puis envoyée', () async {
+    container = build();
+    await start(container, at: Duration.zero);
+    playback.offline = true;
+    engine.emit(engine.snapshot.copyWith(position: const Duration(minutes: 42)));
+    await Future<void>.delayed(Duration.zero);
+    await container.read(playerControllerProvider(const PlayerArgs('m', start: Duration.zero)).notifier).close();
+    final offline = container.read(offlineProgressProvider);
+    expect((await offline.of('m'))?.position, const Duration(minutes: 42));
+    expect((await offline.apply(movie)).resumePosition, const Duration(minutes: 42));
+
+    // Toujours sans serveur : rien n'est perdu.
+    expect(await offline.flush(playback, (_) async => null), 0);
+    expect(await offline.of('m'), isNotNull);
+    playback.offline = false;
+    expect(await offline.flush(playback, (_) async => null), 1);
+    expect(playback.reports.last, 'stopped@2520');
+    expect(await offline.of('m'), isNull);
+  });
+
+  test('sans serveur : une lecture plus récente ailleurs l’emporte', () async {
+    container = build();
+    final offline = container.read(offlineProgressProvider);
+    await offline.record(
+      const PlaybackReport(
+        itemId: 'm',
+        mediaSourceId: 'src',
+        playSessionId: null,
+        method: PlayMethod.directPlay,
+        position: Duration(minutes: 5),
+      ),
+      now: DateTime.utc(2026, 1, 1),
+    );
+    expect(await offline.flush(playback, (_) async => DateTime.utc(2026, 1, 2)), 0);
+    expect(playback.reports, isEmpty);
+    expect(await offline.of('m'), isNull);
   });
 
   test('fermeture instantanée : l'
@@ -322,7 +412,7 @@ void main() {
     test('fin de l’épisode sans intervention → épisode suivant', () async {
       container = build();
       extras.extras = const PlaybackExtras(nextEpisode: nextEpisode);
-      final c = await start(container, at: Duration.zero);
+      final c = await start(container, at: const Duration(hours: 1, minutes: 59, seconds: 50));
       engine.fire(const PlaybackCompleted());
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(c.state.nextItemId, 'e2');

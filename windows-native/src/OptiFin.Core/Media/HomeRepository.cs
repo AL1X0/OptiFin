@@ -17,6 +17,10 @@ public sealed class HomeSnapshot
     public List<BaseItemDto> NextUp { get; set; } = [];
     public Dictionary<string, List<BaseItemDto>> Latest { get; set; } = [];
     public List<BaseItemDto> Favorites { get; set; } = [];
+
+    /// <summary>Au moins une rangée n'a pas pu être chargée : affiché, mais jamais mis en cache.</summary>
+    [JsonIgnore]
+    public bool Partial { get; set; }
 }
 
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
@@ -78,7 +82,7 @@ public sealed class HomeRepository(MediaRepository media, string accountId, stri
         }
         _shown = shown;
         yield return Build(shown, fromCache: false);
-        _ = WriteCacheAsync(fresh);
+        if (!fresh.Partial) _ = WriteCacheAsync(fresh);
     }
 
     private static HashSet<string> StartedIds(HomeSnapshot s) =>
@@ -86,7 +90,7 @@ public sealed class HomeRepository(MediaRepository media, string accountId, stri
 
     private static HomeSnapshot Clone(HomeSnapshot s, List<BaseItemDto> featured) => new()
     {
-        Views = s.Views, Featured = featured, Resume = s.Resume, NextUp = s.NextUp, Latest = s.Latest, Favorites = s.Favorites,
+        Views = s.Views, Featured = featured, Resume = s.Resume, NextUp = s.NextUp, Latest = s.Latest, Favorites = s.Favorites, Partial = s.Partial,
     };
 
     public async Task<HomeSnapshot> FetchAsync(CancellationToken ct = default)
@@ -122,20 +126,36 @@ public sealed class HomeRepository(MediaRepository media, string accountId, stri
                 return (v.Id, Items: new List<BaseItemDto>());
             }
         }).ToList();
-        await Task.WhenAll(featured, resume, nextUp, favorites);
+        // Une rangée en échec ne fait pas tomber les autres.
+        var partial = false;
+        async Task<IReadOnlyList<BaseItemDto>> Row(Task<IReadOnlyList<BaseItemDto>> request)
+        {
+            try
+            {
+                return await request;
+            }
+            catch (ApiException e) when (e.Kind != ApiErrorKind.Unauthorized)
+            {
+                AppLog.Warn("home", $"Rangée indisponible : {e.Message}");
+                partial = true;
+                return [];
+            }
+        }
+        var rows = await Task.WhenAll(Row(featured), Row(resume), Row(nextUp), Row(favorites));
         var latestResults = await Task.WhenAll(latest);
 
         var snapshot = new HomeSnapshot
         {
             Views = [.. views],
-            Resume = [.. resume.Result],
-            NextUp = [.. nextUp.Result],
-            Favorites = [.. favorites.Result],
+            Resume = [.. rows[1]],
+            NextUp = [.. rows[2]],
+            Favorites = [.. rows[3]],
+            Partial = partial,
             Latest = latestResults.ToDictionary(r => r.Id, r => r.Items),
         };
         // Déjà commencés : leur place est dans « Reprendre » / « À suivre », pas en vitrine.
         var started = StartedIds(snapshot);
-        snapshot.Featured = [.. featured.Result.Where(i => !started.Contains(i.Id)).Take(8)];
+        snapshot.Featured = [.. rows[0].Where(i => !started.Contains(i.Id)).Take(8)];
         return snapshot;
     }
 

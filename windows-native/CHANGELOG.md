@@ -3,6 +3,16 @@
 Texte montré aux utilisateurs : fenêtre de mise à jour, release GitHub et Microsoft Store (1 500 caractères au
 plus). Écrire la section de la version à venir avant de publier : `publish.sh` refuse de publier sans elle.
 
+## 1.1.28
+
+- Une coupure du réseau pendant un film n'est plus prise pour la fin : la lecture reprend toute seule au même endroit, et l'écran d'erreur propose « Réessayer »
+- Téléchargements : un fichier complet mais interrompu au dernier moment se termine correctement, et la position lue hors connexion n'est plus perdue
+- Accueil, recherche et filtres : une partie indisponible n'empêche plus d'afficher le reste
+- Fiches de séries : plus d'épisodes d'une autre saison quand le chargement échoue
+- Soirées : le rôle d'hôte est toujours juste, et changer de titre ferme proprement le précédent
+- Rechercher une mise à jour dit clairement quand la vérification est impossible (sans connexion)
+- Vos comptes sont protégés si leur fichier est endommagé
+
 ## 1.1.27
 
 - Lecteur : nouveaux boutons « Épisode précédent » (Maj+P) et « Épisode suivant » (N) autour de Lecture/Pause pour passer d'un épisode à l'autre directement pendant la lecture, en ligne comme hors ligne (téléchargements)

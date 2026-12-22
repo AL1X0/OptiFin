@@ -1,6 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
   package="app.optifin.optifin_native_player">
+    <!-- Mise à jour de l'app depuis ses réglages (APK des releases GitHub). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
+        <provider
+            android:name="app.optifin.optifin_native_player.UpdateFileProvider"
+            android:authorities="${applicationId}.optifin.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/optifin_update_paths" />
+        </provider>
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="app.optifin.optifin_native_player.CastOptionsProvider" />

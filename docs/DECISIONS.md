@@ -448,3 +448,14 @@ connexion, choix du moteur (un seul moteur sous Windows), réglages propres au r
   seraient perdus ou que la vidéo n'est pas décodable, transcodage en dernier ; chaîne de repli au démarrage.
 - Jeton jamais dans les URL : en-tête Authorization (DataSource Media3, `http-header-fields` de mpv).
 - Signature par une clé permanente locale (voir docs/TV_ROADMAP.md) ; publication locale, pas en CI.
+
+## Mise à jour de l'appli mobile et clé Android permanente (2026-12-22)
+
+- Paramètres › « Rechercher une mise à jour » : seules les releases `build-N` comptent (celles du PC et de la TV
+  reprennent les mêmes fichiers sous un autre numéro). Android : APK de l'architecture, empreinte SHA-256 et signature
+  vérifiées, puis installateur du système. iOS : lien `sidestore://install`, sinon la page des releases.
+- Android n'installe une mise à jour que si elle est signée avec la même clé. La CI signait avec la clé de debug de
+  chaque machine, donc différente à chaque build. Elle utilise maintenant les secrets `ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD` ; sans eux elle avertit et garde la clé de
+  debug. En local : `android/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), hors dépôt.
+- Au premier passage à la clé permanente, il faut désinstaller puis réinstaller l'appli une seule fois.

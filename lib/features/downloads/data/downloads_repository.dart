@@ -24,6 +24,10 @@ class LocalMedia {
   final File file;
   final PlaybackInfoResponse playbackInfo;
   final BaseItemDto item;
+
+  /// Le fichier est-il la version [mediaSourceId] ? La réponse du serveur ne contient que la
+  /// version téléchargée ; les anciens téléchargements peuvent en décrire plusieurs.
+  bool isVersion(String mediaSourceId) => playbackInfo.mediaSources?.any((s) => s.id == mediaSourceId) ?? true;
 }
 
 /// Téléchargements hors connexion d'un compte : fichier d'origine (lecture directe, aucune
@@ -152,6 +156,8 @@ class DownloadsRepository {
     final item = MediaMapper.fromDto(dto);
     final ext = fileExtension(plan.container);
     final path = '$_dir/$_accountDir/$itemId.$ext';
+    // Reprise après un échec : les restes de l'ancien transfert sont supprimés ici seulement.
+    if (existing != null) await _delete(existing, keepRow: true);
     final source = mediaSourceId == null
         ? info.mediaSources?.firstOrNull
         : (info.mediaSources?.where((s) => s.id == mediaSourceId).firstOrNull ?? info.mediaSources?.firstOrNull);
@@ -169,40 +175,57 @@ class DownloadsRepository {
             seasonNumber: Value(item.parentIndexNumber),
             episodeNumber: Value(item.indexNumber),
             itemJson: jsonEncode(dto.toJson()),
-            playbackJson: jsonEncode(info.toJson()),
+            // Seule la version téléchargée : une autre version lue avec ce fichier aurait les mauvaises pistes.
+            playbackJson: jsonEncode({
+              ...info.toJson(),
+              if (source != null) 'MediaSources': [source.toJson()],
+            }),
             filePath: path,
             sizeBytes: Value(source?.size ?? 0),
             status: DownloadStatus.queued.name,
             wifiOnly: Value(wifiOnly),
+            progress: const Value(0),
             createdAt: DateTime.now(),
           ),
         );
     AppLog.i('downloads', 'Téléchargement de « ${item.name} » (${plan.container ?? '?'})');
-    await _transfers.start(
-      taskId: _taskId(itemId),
-      url: plan.streamUrl,
-      relativePath: path,
-      headers: headers,
-      wifiOnly: wifiOnly,
-      displayName: item.kind == MediaKind.episode ? '${item.seriesName ?? ''} · ${item.name}' : item.name,
-    );
+    try {
+      await _transfers.start(
+        taskId: _taskId(itemId),
+        url: plan.streamUrl,
+        relativePath: path,
+        headers: headers,
+        wifiOnly: wifiOnly,
+        displayName: item.kind == MediaKind.episode ? '${item.seriesName ?? ''} · ${item.name}' : item.name,
+      );
+    } catch (e) {
+      AppLog.w('downloads', 'Transfert non démarré ($itemId) : $e');
+      await (_db.update(_db.downloads)..where((t) => t.itemId.equals(itemId) & t.accountId.equals(accountId))).write(
+        DownloadsCompanion(status: Value(DownloadStatus.failed.name)),
+      );
+      return;
+    }
 
     // Affiche (épisode : vignette de l'épisode) et fond, pour la liste hors connexion.
     final poster = item.kind == MediaKind.episode ? item.primary : (item.poster ?? item.primary);
     final backdrop = item.backdrop;
-    if (poster != null) {
-      await _transfers.start(
-        taskId: _posterTask(itemId),
-        url: images.image(poster, logicalWidth: 240, devicePixelRatio: 3),
-        relativePath: _posterPath(itemId),
-      );
-    }
-    if (backdrop != null) {
-      await _transfers.start(
-        taskId: _backdropTask(itemId),
-        url: images.image(backdrop, logicalWidth: 640, devicePixelRatio: 2),
-        relativePath: _backdropPath(itemId),
-      );
+    try {
+      if (poster != null) {
+        await _transfers.start(
+          taskId: _posterTask(itemId),
+          url: images.image(poster, logicalWidth: 240, devicePixelRatio: 3),
+          relativePath: _posterPath(itemId),
+        );
+      }
+      if (backdrop != null) {
+        await _transfers.start(
+          taskId: _backdropTask(itemId),
+          url: images.image(backdrop, logicalWidth: 640, devicePixelRatio: 2),
+          relativePath: _backdropPath(itemId),
+        );
+      }
+    } catch (e) {
+      AppLog.w('downloads', 'Images de $itemId non téléchargées : $e');
     }
   }
 
@@ -226,11 +249,22 @@ class DownloadsRepository {
     if (row == null) return;
     if (DownloadStatus.parse(row.status) == DownloadStatus.failed) {
       // Échec définitif : on recommence depuis le début en gardant le choix réseau.
-      await _delete(row, keepRow: false);
-      await add(itemId, wifiOnly: row.wifiOnly);
+      // La fiche n'est remplacée qu'une fois la nouvelle demande acceptée par le serveur : hors
+      // connexion, le téléchargement reste dans la liste au lieu de disparaître.
+      await add(itemId, wifiOnly: row.wifiOnly, mediaSourceId: _versionOf(row));
       return;
     }
     await _transfers.resume(_videoTaskFor(row));
+  }
+
+  /// Version (source) du fichier demandé à l'origine.
+  static String? _versionOf(DownloadRow row) {
+    try {
+      final info = PlaybackInfoResponse.fromJson(jsonDecode(row.playbackJson) as Map<String, dynamic>);
+      return info.mediaSources?.firstOrNull?.id;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Annule (si en cours) et supprime fichiers et fiche.

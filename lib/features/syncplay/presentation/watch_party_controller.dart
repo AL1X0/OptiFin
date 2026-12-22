@@ -120,12 +120,14 @@ class WatchPartyController extends Notifier<WatchPartyState> {
         _replacedPlaylistItems.clear();
         pending = null;
         _resetHost();
-        _notice('Vous avez quitté la soirée');
+        _notice(L.t('Vous avez quitté la soirée'));
       case UserJoined(:final userName):
         _notice(L.f('{0} a rejoint la soirée', [userName]));
       case UserLeft(:final userName):
         _notice(L.f('{0} a quitté la soirée', [userName]));
       case SyncPlayError(:final userMessage):
+        // Création ou lancement refusé : la soirée suivante (rejointe) ne serait pas la nôtre.
+        _creating = _launching = false;
         _notice(userMessage);
       case StateChanged(state: final s):
         _states.add(s);
@@ -134,7 +136,7 @@ class WatchPartyController extends Notifier<WatchPartyState> {
           _openedPlaylistItem = null;
           final id = command.playlistItemId;
           if (!_stopping && id.replaceAll('0', '').isNotEmpty && pending != null) {
-            _notice('L’hôte a arrêté la lecture');
+            _notice(L.t('L’hôte a arrêté la lecture'));
           }
           _stopping = false;
         }
@@ -223,10 +225,13 @@ class WatchPartyController extends Notifier<WatchPartyState> {
 
   Future<void> create(String name) {
     _creating = true;
-    return _safe(() => _client!.create(name));
+    return _safe(() => _client!.create(name), onError: () => _creating = false);
   }
 
-  Future<void> join(String groupId) => _safe(() => _client!.join(groupId));
+  Future<void> join(String groupId) {
+    _creating = false;
+    return _safe(() => _client!.join(groupId));
+  }
 
   Future<void> leave() async {
     await _safe(() => _client!.leave());
@@ -244,7 +249,7 @@ class WatchPartyController extends Notifier<WatchPartyState> {
   Future<void> play(String itemId, {Duration start = Duration.zero}) {
     AppLog.i('syncplay', 'Lancement pour la soirée : $itemId');
     _launching = true;
-    return _safe(() => _client!.setQueue([itemId], start: start));
+    return _safe(() => _client!.setQueue([itemId], start: start), onError: () => _launching = false);
   }
 
   /// L'hôte quitte le lecteur : arrêt de la lecture pour toute la soirée.
@@ -252,15 +257,16 @@ class WatchPartyController extends Notifier<WatchPartyState> {
     if (!isHost) return;
     AppLog.i('syncplay', 'L’hôte quitte la lecture : arrêt pour la soirée');
     _stopping = true;
-    await _safe(() => _client!.stop());
+    await _safe(() => _client!.stop(), onError: () => _stopping = false);
   }
 
-  Future<void> _safe(Future<void> Function() action) async {
+  Future<void> _safe(Future<void> Function() action, {void Function()? onError}) async {
     if (_client == null) return;
     try {
       await action();
     } catch (e) {
       AppLog.w('syncplay', '$e');
+      onError?.call();
       _notice(e is ApiFailure ? e.userMessage : L.t('La soirée n’a pas pu être mise à jour.'));
     }
   }

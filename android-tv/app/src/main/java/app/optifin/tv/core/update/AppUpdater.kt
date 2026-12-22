@@ -28,12 +28,12 @@ object AppUpdater {
     const val ASSET = "OptiFin-androidtv.apk"
 
     @Serializable
-    private data class Asset(val name: String = "", val browserDownloadUrl: String = "", val size: Long = 0)
+    private data class Asset(val name: String = "", val browserDownloadUrl: String = "", val size: Long = 0, val digest: String? = null)
 
     @Serializable
-    private data class Release(val tagName: String = "", val name: String? = null, val draft: Boolean = false, val assets: List<Asset> = emptyList())
+    private data class Release(val tagName: String = "", val name: String? = null, val draft: Boolean = false, val prerelease: Boolean = false, val assets: List<Asset> = emptyList())
 
-    data class Update(val version: String, val url: String, val size: Long) {
+    data class Update(val version: String, val url: String, val size: Long, val sha256: String? = null) {
         val sizeMb: Long get() = size / 1_000_000
     }
 
@@ -50,13 +50,18 @@ object AppUpdater {
         } catch (e: java.io.IOException) {
             throw ApiException.from(e)
         }
+        return latest(body, BuildConfig.VERSION_NAME.removeSuffix("-debug"))
+    }
+
+    /** Release TV la plus récente de la liste GitHub [body], si elle dépasse [current]. */
+    internal fun latest(body: String, current: String): Update? {
         val releases = json.decodeFromString<List<Release>>(body)
-        val best = releases.filter { !it.draft }.mapNotNull { r ->
+        val best = releases.filter { !it.draft && !it.prerelease }.mapNotNull { r ->
             val asset = r.assets.firstOrNull { it.name == ASSET } ?: return@mapNotNull null
             val version = r.tagName.removePrefix("tv-").toIntOrNull()?.let { "1.2.$it" } ?: return@mapNotNull null
-            Update(version, asset.browserDownloadUrl, asset.size)
+            Update(version, asset.browserDownloadUrl, asset.size, asset.digest?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
         }.maxWithOrNull { a, b -> compare(a.version, b.version) } ?: return null
-        return if (compare(best.version, BuildConfig.VERSION_NAME.removeSuffix("-debug")) > 0) best else null
+        return if (compare(best.version, current) > 0) best else null
     }
 
     fun compare(a: String, b: String): Int {
@@ -79,6 +84,7 @@ object AppUpdater {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val file = File(dir, ASSET)
         val request = Request.Builder().url(update.url).build()
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
         try {
             JellyfinClient.http.newCall(request).await().use { r ->
                 if (!r.isSuccessful) throw ApiException.forStatus(r.code)
@@ -92,6 +98,7 @@ object AppUpdater {
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 output.write(buffer, 0, read)
+                                hash.update(buffer, 0, read)
                                 done += read
                                 if (total > 0) withContext(Dispatchers.Main) { progress(done.toFloat() / total) }
                             }
@@ -101,6 +108,11 @@ object AppUpdater {
             }
         } catch (e: java.io.IOException) {
             throw ApiException.from(e)
+        }
+        // Empreinte publiée par GitHub : un fichier tronqué ou modifié n'est jamais proposé à l'installateur.
+        if (update.sha256 != null && hash.digest().joinToString("") { "%02x".format(it) } != update.sha256.lowercase()) {
+            file.delete()
+            throw UserFacingException(L.t("Le téléchargement est incomplet ou abîmé. Réessayez."))
         }
         AppLog.i("update", "Installation de la version ${update.version}")
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)

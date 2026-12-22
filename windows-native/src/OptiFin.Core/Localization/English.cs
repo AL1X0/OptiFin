@@ -195,6 +195,7 @@ public static class English
         ["{0} saison"] = "{0} season", ["{0} saisons"] = "{0} seasons", ["{0} restantes"] = "{0} left",
         ["Spécial {0}"] = "Special {0}", ["Ajouts récents · {0}"] = "Recently added · {0}",
         ["Genres ({0})"] = "Genres ({0})", ["Années ({0})"] = "Years ({0})", ["Aucun résultat pour « {0} »."] = "No results for “{0}”.",
+        ["Impossible de vérifier : connexion à GitHub indisponible."] = "Could not check: GitHub is unreachable.",
         ["+ {0} autres pistes"] = "+ {0} more tracks", ["Lire {0}"] = "Play {0}",
     };
 }

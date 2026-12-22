@@ -200,6 +200,7 @@
                 <TextBlock x:Name="ErrorText" Style="{StaticResource OFTitle2}" TextAlignment="Center" TextWrapping="Wrap" />
                 <TextBlock x:Name="ErrorDetail" Style="{StaticResource OFCaption}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="6" />
                 <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                    <Button x:Name="ErrorRetry" Style="{StaticResource OFPrimaryButton}" Content="Réessayer" />
                     <Button x:Name="ErrorClose" Style="{StaticResource OFPrimaryButton}" Content="Fermer" />
                 </StackPanel>
             </StackPanel>

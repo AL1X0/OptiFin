@@ -49,21 +49,55 @@ public sealed class AccountStore(string? directory = null)
     private readonly string _path = Path.Combine(directory ?? Logging.AppLog.Directory, "accounts.json");
     private readonly Lock _gate = new();
 
+    /// <summary>Fichier présent mais illisible pour l'instant (verrouillé) : surtout ne pas l'écraser.</summary>
+    private bool _locked;
+
     private AccountFile Load()
     {
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            if (!File.Exists(_path)) return new AccountFile();
-            return JsonSerializer.Deserialize(File.ReadAllText(_path), AccountJson.Default.AccountFile) ?? new AccountFile();
-        }
-        catch
-        {
-            return new AccountFile();
+            try
+            {
+                _locked = false;
+                if (!File.Exists(_path)) return new AccountFile();
+                return JsonSerializer.Deserialize(File.ReadAllText(_path), AccountJson.Default.AccountFile) ?? new AccountFile();
+            }
+            catch (JsonException e)
+            {
+                // Contenu abîmé : copie gardée avant que la prochaine sauvegarde ne le remplace.
+                Logging.AppLog.Warn("auth", $"Comptes illisibles, copie gardée dans accounts.json.bak : {e.Message}");
+                try
+                {
+                    File.Copy(_path, _path + ".bak", overwrite: true);
+                }
+                catch (Exception copy) when (copy is IOException or UnauthorizedAccessException)
+                {
+                    _locked = true;
+                }
+                return new AccountFile();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Antivirus ou sauvegarde qui tient le fichier un instant.
+                if (attempt < 4)
+                {
+                    Thread.Sleep(50);
+                    continue;
+                }
+                Logging.AppLog.Warn("auth", $"Comptes inaccessibles : {e.Message}");
+                _locked = true;
+                return new AccountFile();
+            }
         }
     }
 
     private void Save(AccountFile file)
     {
+        if (_locked)
+        {
+            Logging.AppLog.Warn("auth", "Comptes non enregistrés : fichier inaccessible, laissé intact");
+            return;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(file, AccountJson.Default.AccountFile));

@@ -5,6 +5,7 @@
 library;
 
 export 'src/airplay_button.dart';
+export 'src/app_update.dart';
 export 'src/chromecast.dart';
 export 'src/native_player.dart';
 export 'src/native_player_view.dart';

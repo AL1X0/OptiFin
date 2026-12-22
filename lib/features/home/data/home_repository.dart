@@ -6,6 +6,7 @@ import 'package:jellyfin_api/jellyfin_api.dart';
 
 import '../../../core/logging/app_log.dart';
 import '../../../core/media/media_repository.dart';
+import '../../../core/network/api_failure.dart';
 import '../../../core/storage/app_database.dart';
 import '../domain/home_data.dart';
 
@@ -115,14 +116,16 @@ class HomeRepository {
     final views = await _media.userViewsRaw();
     final latestViews = views.where((v) => latestLibraryTypes.contains(v.collectionType)).toList();
 
-    final (featured, resume, nextUp, favorites, latestLists) = await (
-      _media.featuredRaw(),
-      _media.resumeRaw(),
-      _media.nextUpRaw(),
-      _media.favoritesRaw(),
-      // Une bibliothèque en échec ne doit pas faire tomber l'accueil entier.
-      Future.wait([for (final v in latestViews) _media.latestRaw(v.id).catchError((_) => const <BaseItemDto>[])]),
-    ).wait;
+    // Future.wait et non `.wait` : l'erreur d'origine (serveur injoignable) garde son message.
+    final rows = await Future.wait([
+      // Une rangée ou une bibliothèque en échec ne doit pas faire tomber l'accueil entier.
+      _optional(_media.featuredRaw()),
+      _optional(_media.resumeRaw()),
+      _optional(_media.nextUpRaw()),
+      _optional(_media.favoritesRaw()),
+      for (final v in latestViews) _optional(_media.latestRaw(v.id)),
+    ]);
+    final [featured, resume, nextUp, favorites, ...latestLists] = rows;
 
     // Déjà commencés : ils ont leur place dans « Reprendre » / « À suivre », pas en vitrine.
     final started = {for (final i in resume) i.id, for (final i in nextUp) i.seriesId};
@@ -135,6 +138,12 @@ class HomeRepository {
       favorites: favorites,
     );
   }
+
+  static Future<List<BaseItemDto>> _optional(Future<List<BaseItemDto>> row) =>
+      row.catchError((Object e) {
+        AppLog.w('home', 'Rangée indisponible : $e');
+        return const <BaseItemDto>[];
+      }, test: (e) => e is ServerFailure || e is UnexpectedFailure || e is TimeoutFailure);
 
   static const latestLibraryTypes = {
     BaseItemDtoCollectionType.movies,

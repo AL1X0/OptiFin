@@ -284,6 +284,8 @@ class MpvEngine implements PlaybackEngine {
     controls: (_) => const SizedBox.shrink(),
     fit: fit,
     fill: Colors.black,
+    // Écran allumé : géré pour tous les moteurs par KeepAwake (sinon la bascule vers le natif l'éteignait).
+    wakelock: false,
     // Rendu des sous-titres délégué à libass (dans l'image).
     subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
   );

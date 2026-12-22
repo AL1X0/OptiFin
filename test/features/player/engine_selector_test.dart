@@ -217,6 +217,19 @@ void main() {
       }
     }
 
+    test('H.264 10 bits (animés) : mpv, jamais le lecteur natif', () {
+      const source = SourceProfile(
+        container: 'mp4',
+        video: VideoInfo(codec: 'h264', width: 1920, height: 1080, bitDepth: 10),
+        audio: [AudioInfo(index: 1, codec: 'aac')],
+      );
+      for (final d in devices) {
+        final s = EngineSelector.select(SelectionRequest(source: source, device: d.caps));
+        expect(s.primary.engine, EngineKind.mpv, reason: d.id);
+        expect(s.primary.delivery, Delivery.directPlay, reason: d.id);
+      }
+    });
+
     test('le dernier recours est toujours un transcodage', () {
       for (final f in files) {
         for (final d in devices) {

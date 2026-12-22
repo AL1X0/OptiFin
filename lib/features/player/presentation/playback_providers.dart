@@ -7,9 +7,11 @@ import 'package:optifin_native_player/optifin_native_player.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/network/jellyfin_auth.dart';
 import '../../../core/providers.dart';
+import '../../settings/domain/app_settings.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../data/engines/mpv_engine.dart';
 import '../data/engines/native_engine.dart';
+import '../data/offline_progress.dart';
 import '../data/playback_extras_repository.dart';
 import '../../downloads/presentation/downloads_providers.dart';
 import '../data/playback_preparer.dart';
@@ -25,8 +27,30 @@ final playbackRepositoryProvider = Provider<PlaybackRepository>((ref) {
     ref.watch(jellyfinClientProvider),
     userId: session.account.userId,
     baseUrl: session.server.baseUrl,
+    onStopEncoding: (playSessionId) => ref
+        .read(jellyfinDioProvider)
+        .delete<void>(
+          '/Videos/ActiveEncodings',
+          queryParameters: {'deviceId': ref.read(clientIdentityProvider).deviceId, 'playSessionId': playSessionId},
+        ),
   );
 });
+
+/// Lectures faites sans serveur : reprise locale, puis envoi au retour de la connexion.
+final offlineProgressProvider = Provider<OfflineProgress>((ref) {
+  final session = ref.watch(sessionControllerProvider);
+  return OfflineProgress(ref.watch(responseCacheProvider), session?.account.id ?? '');
+});
+
+/// Envoie au serveur les lectures faites hors connexion ; nombre de titres mis à jour.
+final offlineProgressFlushProvider = Provider<Future<int> Function()>(
+  (ref) => () {
+    final media = ref.read(mediaRepositoryProvider);
+    return ref
+        .read(offlineProgressProvider)
+        .flush(ref.read(playbackRepositoryProvider), (id) async => (await media.itemRaw(id)).userData?.lastPlayedDate);
+  },
+);
 
 final playbackExtrasRepositoryProvider = Provider<PlaybackExtrasRepository>((ref) {
   final session = ref.watch(sessionControllerProvider);
@@ -142,6 +166,17 @@ final playbackPreparerProvider = Provider<Future<PlaybackPreparer> Function()>(
       ),
 );
 
+/// Réglages dont dépend le choix du flux et du moteur.
+Object playbackSettingsKey(AppSettings s) => (
+  s.maxBitrateWifi,
+  s.maxBitrateCellular,
+  s.audioLanguage,
+  s.subtitleLanguage,
+  s.subtitleMode,
+  s.enginePreference,
+  s.imageSubtitles,
+);
+
 /// `PlaybackInfo` et choix du moteur dès l'ouverture de la fiche : quand
 /// l'utilisateur appuie sur Lecture, tout est prêt et la première image arrive
 /// plus vite. Conservé 2 minutes après la fermeture de la fiche.
@@ -150,6 +185,8 @@ final playbackPrefetchProvider = FutureProvider.autoDispose.family<PreparedPlayb
   key,
 ) async {
   final (itemId, mediaSourceId) = key;
+  // Réglages qui changent le plan : un plan préchargé avant leur modification est périmé.
+  ref.watch(settingsProvider.select(playbackSettingsKey));
   final link = ref.keepAlive();
   final timer = Timer(const Duration(minutes: 2), link.close);
   ref.onDispose(timer.cancel);

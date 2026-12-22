@@ -143,6 +143,14 @@ class PlaybackPlan {
   );
 }
 
+/// Le sous-titre externe est-il servi dans son format d'origine ? Un plan demandé avec le profil
+/// du lecteur natif livre les ASS en WebVTT (styles perdus) et n'a pas d'adresse pour les images.
+bool hasOriginalSubtitle(MediaTrack track) {
+  if (!track.isExternal || !(track.isAss || track.isBitmap)) return true;
+  final url = track.deliveryUrl?.split('?').first.toLowerCase();
+  return url != null && !url.endsWith('.vtt');
+}
+
 /// Position d'une piste embarquée **parmi les pistes du même type** du fichier,
 /// telle que la numérotent les moteurs (1re piste audio = 0).
 ///

@@ -93,6 +93,12 @@ class TvUiTest {
         }
     }
 
+    /** Attend le résultat plutôt qu'une durée fixe : le serveur de démonstration est parfois lent. */
+    private fun waitFor(ms: Long = 40_000, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!ok() && System.currentTimeMillis() < end) waitMs(250)
+    }
+
     @OptIn(ExperimentalTestApi::class)
     private fun press(key: Key, times: Int = 1) {
         repeat(times) {
@@ -107,7 +113,7 @@ class TvUiTest {
         compose.setContent {
             OptiFinTheme { MainShell(MutableStateFlow(null), onPlay = { _, _, _ -> }, onAddAccount = {}) }
         }
-        waitMs(6000)
+        waitFor { onPlayButton() }
         capture("01-accueil")
         assertTrue("au démarrage, le focus est sur le bouton de lecture", onPlayButton())
         press(Key.DirectionDown)
@@ -125,7 +131,7 @@ class TvUiTest {
         assertTrue("▶ depuis le menu revient au contenu", onPlayButton())
         press(Key.DirectionDown)
         press(Key.DirectionCenter)
-        waitMs(5000)
+        waitFor { (focused("Reprendre") || focused("Regarder") || focused("Lecture")) && (exists("Distribution") || exists("Saisons") || exists("Épisodes")) }
         capture("06-fiche")
         assertTrue("OK sur une carte ouvre sa fiche, focus sur la lecture", focused("Reprendre") || focused("Regarder") || focused("Lecture"))
         assertTrue("la fiche détaille le titre", exists("Distribution") || exists("Saisons") || exists("Épisodes"))

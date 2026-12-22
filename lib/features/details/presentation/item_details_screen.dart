@@ -12,7 +12,9 @@ import '../../../core/media/quality_badges.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/providers.dart';
 import '../../common/presentation/media_cards.dart';
+import '../../downloads/domain/download.dart';
 import '../../downloads/presentation/download_button.dart';
+import '../../downloads/presentation/downloads_providers.dart';
 import '../../remote/remote_control.dart';
 import '../../home/domain/home_data.dart';
 import '../../player/presentation/player_controller.dart';
@@ -402,15 +404,18 @@ class _Summary extends ConsumerWidget {
     // Collections / playlists : lecture en file d'attente en phase 5.
     final canPlay = item.kind.isPlayableVideo || nextUp != null;
     final resumable = item.kind.isPlayableVideo && user.positionTicks > 0 && !user.played;
-    final selectedVersionId = playTarget.versions.length > 1
-        ? (ref.watch(selectedVersionProvider(playTarget.id)) ?? playTarget.versions.first.id)
-        : playTarget.versions.firstOrNull?.id;
+    final chosenVersion = ref.watch(selectedVersionProvider(playTarget.id));
+    // Sans choix explicite, un titre téléchargé se lit depuis l'appareil, quelle que soit sa version.
+    final downloaded = ref.watch(downloadForItemProvider(playTarget.id)).value?.status == DownloadStatus.complete;
+    final selectedVersionId = chosenVersion ?? (downloaded ? null : playTarget.versions.firstOrNull?.id);
     final itemVersionId = item.versions.length > 1
         ? (ref.watch(selectedVersionProvider(item.id)) ?? item.versions.first.id)
         : item.versions.firstOrNull?.id;
     // Préchargement de PlaybackInfo dès l'ouverture : la lecture démarre plus vite.
     if (playTarget.kind.isPlayableVideo) ref.watch(playbackPrefetchProvider((playTarget.id, selectedVersionId)));
-    final targetResumable = playTarget.user.positionTicks > 0 && !playTarget.user.played;
+    // « Marquer comme vu » à l'instant : le bouton redevient « Lecture ».
+    final targetUser = ref.watch(userStateProvider(playTarget.id)) ?? playTarget.user;
+    final targetResumable = targetUser.positionTicks > 0 && !targetUser.played;
     final directors = item.people.where((p) => p.kind == PersonKind.director).toList();
     final writers = item.people.where((p) => p.kind == PersonKind.writer).toList();
 
@@ -468,12 +473,13 @@ class _Summary extends ConsumerWidget {
                   context,
                   item: playTarget,
                   start: targetResumable ? playTarget.resumePosition : Duration.zero,
+                  mediaSourceId: chosenVersion,
                 ),
               ),
             if (item.trailers.isNotEmpty)
               OFIconButton(
                 icon: Icons.movie_outlined,
-                tooltip: 'Bande-annonce',
+                tooltip: L.t('Bande-annonce'),
                 onPressed: () => launchUrl(item.trailers.first.url, mode: LaunchMode.externalApplication),
               ),
           ],
@@ -533,7 +539,7 @@ class _Summary extends ConsumerWidget {
           if (directors.isNotEmpty) _InfoLine(label: L.t('Réalisation'), people: directors),
           if (writers.isNotEmpty) _InfoLine(label: L.t('Scénario'), people: writers),
           if (item.studios.isNotEmpty)
-            _InfoLine.named(label: 'Studio', refs: item.studios.take(3).toList(), onTap: context.openStudio),
+            _InfoLine.named(label: L.t('Studio'), refs: item.studios.take(3).toList(), onTap: context.openStudio),
         ],
       ],
     );

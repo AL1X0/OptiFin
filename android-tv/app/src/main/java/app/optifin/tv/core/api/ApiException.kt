@@ -25,7 +25,7 @@ class ApiException(
             ApiErrorKind.Unreachable -> L.t("Serveur injoignable. Vérifiez l’adresse et votre connexion.")
             ApiErrorKind.Timeout -> L.t("Le serveur met trop de temps à répondre.")
             ApiErrorKind.Certificate -> L.t("Certificat HTTPS invalide pour ce serveur.")
-            ApiErrorKind.Unauthorized -> L.t("Identifiant ou mot de passe incorrect.")
+            ApiErrorKind.Unauthorized -> if (detail == SESSION_EXPIRED) L.t("Votre session a expiré. Reconnectez-vous.") else L.t("Identifiant ou mot de passe incorrect.")
             ApiErrorKind.Forbidden -> L.t("Accès refusé par le serveur.")
             ApiErrorKind.Server -> L.f("Erreur du serveur ({0}). Réessayez plus tard.", status)
             ApiErrorKind.NotJellyfin -> L.t("Cette adresse ne correspond pas à un serveur Jellyfin.")
@@ -42,6 +42,9 @@ class ApiException(
         }
 
     companion object {
+        /** 401 avec un jeton : session révoquée, pas une faute de frappe. */
+        const val SESSION_EXPIRED = "session"
+
         fun from(error: Throwable): ApiException = when (error) {
             is ApiException -> error
             is CancellationException -> throw error

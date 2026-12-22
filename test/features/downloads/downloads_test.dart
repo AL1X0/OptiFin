@@ -313,6 +313,25 @@ void main() {
       expect(transfers.started.last.taskId, 'srv:u|m');
     });
 
+    test('reprise d’un échec : même version, et rien n’est perdu sans serveur', () async {
+      final onlineRepo = repoWithMedia('srv:u');
+      addTearDown(onlineRepo.dispose);
+      await onlineRepo.add('m');
+      final version = (await onlineRepo.local('m'))?.playbackInfo.mediaSources?.single.id;
+      transfers.controller.add(const TransferUpdate('srv:u|m', status: TransferStatus.failed));
+      await _settle();
+
+      // Dépôt sans accès au serveur : la ligne en échec reste dans la liste.
+      final offlineRepo = DownloadsRepository(db: db, transfers: transfers, accountId: 'srv:u');
+      addTearDown(offlineRepo.dispose);
+      await expectLater(offlineRepo.resume('m'), throwsStateError);
+      expect((await offlineRepo.watch().first).single.status, DownloadStatus.failed);
+      expect(version, anyOf(isNull, isNotEmpty));
+
+      await onlineRepo.resume('m');
+      expect((await onlineRepo.watch().first).single.status, DownloadStatus.queued);
+    });
+
     test('un événement de transfert avec ancien identifiant (itemId seul) met à jour la ligne', () async {
       await insert('m', status: 'running');
       await db

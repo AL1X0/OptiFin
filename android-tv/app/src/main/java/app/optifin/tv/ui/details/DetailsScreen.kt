@@ -125,6 +125,7 @@ fun DetailsScreen(id: String, nav: AppNav) {
     var overview by remember { mutableStateOf(false) }
     var selectedVersionId by remember(id) { mutableStateOf<String?>(null) }
     var versionPicker by remember { mutableStateOf(false) }
+    var revision by remember(id) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val images = AppServices.images
 
@@ -143,6 +144,7 @@ fun DetailsScreen(id: String, nav: AppNav) {
                 DetailsData(item, similar.await(), seasons.await(), nextUp.await(), children.await(), trailers.await())
             }
             error = null
+            revision++
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -193,7 +195,7 @@ fun DetailsScreen(id: String, nav: AppNav) {
                         if (current.seasons.isNotEmpty()) item(key = "seasons") {
                             // Toute la rangée visible : le titre et le résumé de l'épisode sont sous sa vignette.
                             Box(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(1) } }) {
-                                Seasons(current.item, current.seasons, current.nextUp, nav) { actions = it }
+                                Seasons(current.item, current.seasons, current.nextUp, revision, nav) { actions = it }
                             }
                         }
                         if (current.children.isNotEmpty()) {
@@ -202,7 +204,8 @@ fun DetailsScreen(id: String, nav: AppNav) {
                                     onClick = { nav.open(it) }, onLongClick = { actions = it })
                             }
                         }
-                        val cast = current.item.people.filter { it.kind == PersonKind.Actor || it.kind == PersonKind.GuestStar }.take(40)
+                        val cast = current.item.people.filter { it.kind == PersonKind.Actor || it.kind == PersonKind.GuestStar }
+                            .distinctBy { it.id to it.role }.take(40)
                         if (cast.isNotEmpty()) item(key = "cast") { CastRow(cast, nav) }
                         if (current.similar.isNotEmpty()) {
                             item(key = "similar") {
@@ -369,15 +372,32 @@ private fun Header(
 /** Saisons (onglets) et épisodes de la saison choisie (la saison en cours d'abord). */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
-private fun Seasons(series: MediaItem, seasons: List<MediaItem>, nextUp: MediaItem?, nav: AppNav, onLongClick: (MediaItem) -> Unit) {
+private fun Seasons(series: MediaItem, seasons: List<MediaItem>, nextUp: MediaItem?, revision: Int, nav: AppNav, onLongClick: (MediaItem) -> Unit) {
     val initial = seasons.indexOfFirst { it.id == nextUp?.seasonId }.takeIf { it >= 0 } ?: 0
     var selected by remember(series.id) { mutableStateOf(initial) }
     var episodes by remember(series.id) { mutableStateOf<List<MediaItem>?>(null) }
     val season = seasons.getOrNull(selected)
-    LaunchedEffect(season?.id) {
-        episodes = null
+    var shown by remember(series.id) { mutableStateOf<String?>(null) }
+    var error by remember(series.id) { mutableStateOf<String?>(null) }
+    var attempt by remember(series.id) { mutableStateOf(0) }
+    // [revision] : fiche rafraîchie (épisode vu, retour du lecteur) → mêmes épisodes, à jour.
+    LaunchedEffect(season?.id, revision, attempt) {
         val media = AppServices.media ?: return@LaunchedEffect
-        episodes = season?.let { runCatching { media.episodes(series.id, it.id) }.getOrDefault(emptyList()) } ?: emptyList()
+        if (season?.id != shown) episodes = null
+        error = null
+        if (season == null) {
+            episodes = emptyList()
+            return@LaunchedEffect
+        }
+        try {
+            episodes = media.episodes(series.id, season.id)
+            shown = season.id
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Rafraîchissement manqué : la liste affichée reste valable.
+            if (episodes == null) error = e.userMessage()
+        }
     }
     val gutterPx = with(LocalDensity.current) { OF.Gutter.toPx() }
     val rowSpec = remember { PivotSpec(0f, gutterPx) }
@@ -399,7 +419,13 @@ private fun Seasons(series: MediaItem, seasons: List<MediaItem>, nextUp: MediaIt
         }
         Spacer(Modifier.height(16.dp))
         val list = episodes
-        if (list == null) {
+        val problem = error
+        if (list == null && problem != null) {
+            Row(Modifier.padding(start = OF.Gutter), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(L.t("Épisodes indisponibles.") + " " + problem, style = MaterialTheme.typography.bodyMedium, color = OF.TextSecondary, modifier = Modifier.width(520.dp))
+                TvButton(L.t("Réessayer"), { attempt++ })
+            }
+        } else if (list == null) {
             Row(Modifier.padding(start = OF.Gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 repeat(4) { Skeleton(Modifier.width(CardStyle.Landscape.width).aspectRatio(16f / 9f)) }
             }
@@ -516,8 +542,10 @@ fun PersonScreen(id: String, nav: AppNav) {
     var actions by remember { mutableStateOf<MediaItem?>(null) }
     val images = AppServices.images
     val focus = remember { FocusRequester() }
-    LaunchedEffect(id) {
+    var attempt by remember(id) { mutableStateOf(0) }
+    LaunchedEffect(id, attempt) {
         val media = AppServices.media ?: return@LaunchedEffect
+        error = null
         try {
             coroutineScope {
                 val p = async { media.person(id) }
@@ -534,7 +562,7 @@ fun PersonScreen(id: String, nav: AppNav) {
     val p = person
     Box(Modifier.fillMaxSize().background(OF.Background)) {
         when {
-            p == null && error != null -> StatusMessage(error!!)
+            p == null && error != null -> StatusMessage(error!!, action = L.t("Réessayer"), onAction = { attempt++ })
             p == null -> DetailsSkeleton()
             else -> LazyColumn(contentPadding = PaddingValues(top = OF.SafeY + 24.dp, bottom = 64.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 item {

@@ -113,7 +113,10 @@ class JellyfinClient(
         response.use { r ->
             AppLog.d("http", "$method ${url.encodedPath} → ${r.code} (${System.currentTimeMillis() - started} ms)")
             if (r.isSuccessful) return withContext(Dispatchers.IO) { r.body.string() }
-            if (r.code == 401 && !token().isNullOrEmpty()) onUnauthorized?.invoke()
+            if (r.code == 401 && !token().isNullOrEmpty()) {
+                onUnauthorized?.invoke()
+                throw ApiException(ApiErrorKind.Unauthorized, ApiException.SESSION_EXPIRED, 401)
+            }
             throw ApiException.forStatus(r.code)
         }
     }

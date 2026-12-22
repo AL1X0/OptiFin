@@ -103,7 +103,7 @@ fun SearchScreen(nav: AppNav) {
         val r = results
         when {
             error != null -> StatusMessage(error!!)
-            r == null -> StatusMessage(if (searching) "Recherche…" else L.t("Tapez au moins deux lettres, ou utilisez le micro de la télécommande."))
+            r == null -> StatusMessage(if (searching) L.t("Recherche…") else L.t("Tapez au moins deux lettres, ou utilisez le micro de la télécommande."))
             r.isEmpty -> StatusMessage(L.f("Aucun résultat pour « {0} ».", term.trim()))
             else -> {
                 val pivot = remember { PivotSpec(0.3f) }

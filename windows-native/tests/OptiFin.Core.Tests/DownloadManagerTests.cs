@@ -75,6 +75,12 @@ public sealed class DownloadManagerTests : IDisposable
                 if (range != null)
                 {
                     from = long.Parse(range[6..].TrimEnd('-'));
+                    if (from >= _file.Length)
+                    {
+                        c.Response.StatusCode = 416;
+                        c.Response.Close();
+                        return;
+                    }
                     c.Response.StatusCode = 206;
                     c.Response.AddHeader("Content-Range", $"bytes {from}-{_file.Length - 1}/{_file.Length}");
                 }
@@ -155,6 +161,23 @@ public sealed class DownloadManagerTests : IDisposable
         second.Attach(Client(server), "compte");
         await Until(() => second.Find("movie")?.Status == DownloadStatus.Complete, "reprise au lancement");
         Assert.Equal(File8Mb, await File.ReadAllBytesAsync(second.CompletedFile("movie")!));
+    }
+
+    [Fact]
+    public async Task Fichier_partiel_deja_entier_se_termine()
+    {
+        using var server = new Server(File8Mb) { Status = 403 };
+        var manager = new DownloadManager(_dir);
+        manager.Attach(Client(server), "compte");
+        manager.Enqueue(Dto());
+        await Until(() => manager.Find("movie")?.Status == DownloadStatus.Failed, "échec");
+        // Appli fermée entre le dernier octet et le renommage.
+        await File.WriteAllBytesAsync(manager.PathOf(manager.Find("movie")!) + ".part", File8Mb, TestContext.Current.CancellationToken);
+        server.Status = 200;
+        manager.Resume("movie");
+        await Until(() => manager.Find("movie")?.Status is DownloadStatus.Complete or DownloadStatus.Failed, "fin");
+        Assert.Equal(DownloadStatus.Complete, manager.Find("movie")!.Status);
+        Assert.Equal(File8Mb, await File.ReadAllBytesAsync(manager.CompletedFile("movie")!, TestContext.Current.CancellationToken));
     }
 
     [Fact]

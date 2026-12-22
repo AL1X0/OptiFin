@@ -33,6 +33,8 @@ class SyncPlayTest {
         val c = (cmd as CommandReceived).command
         assertEquals(SyncCommandKind.Unpause, c.kind)
         assertEquals(31245, c.positionMs)
+        // Ordre inconnu : ignoré, surtout pas pris pour « Stop ».
+        assertEquals(null, SyncPlayParser.parse("""{"MessageType":"SyncPlayCommand","Data":{"PlaylistItemId":"p1","Command":"Danse"}}"""))
         val queue = SyncPlayParser.parse("""{"MessageType":"SyncPlayGroupUpdate","Data":{"GroupId":"g","Type":"PlayQueue","Data":{"Reason":"NewPlaylist","Playlist":[{"ItemId":"i","PlaylistItemId":"p"}],"PlayingItemIndex":0,"StartPositionTicks":10000000,"IsPlaying":true}}}""")
         assertEquals("i", (queue as QueueChanged).queue.current?.itemId)
         assertEquals(1000, queue.queue.startMs)

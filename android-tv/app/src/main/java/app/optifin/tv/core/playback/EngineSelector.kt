@@ -76,6 +76,8 @@ private class Analysis(val r: SelectionRequest) {
             val v = video ?: return null
             if (v.codec !in device.videoCodecs) return "codec vidéo ${v.codec.uppercase()} non pris en charge"
             if (v.codec == "hevc" && v.is10Bit && !device.hevcMain10) return "HEVC 10 bits non pris en charge"
+            // Aucune puce de TV ne décode le H.264 10 bits (animés) : image verte ou figée en natif.
+            if (v.codec == "h264" && v.is10Bit) return "H.264 10 bits non pris en charge"
             if ((v.width ?: 0) > device.maxWidth) return "résolution ${v.width} px > ${device.maxWidth} px"
             if (v.isDolbyVision) {
                 if (v.dvProfile in device.dolbyVisionProfiles) return null
@@ -94,7 +96,7 @@ private class Analysis(val r: SelectionRequest) {
         get() {
             val v = video ?: return null
             if (v.isDolbyVision && v.dvBaseLayer == null) return "Dolby Vision profil ${v.dvProfile ?: "?"} : couleurs faussées hors lecteur Dolby Vision"
-            val hardware = v.codec in device.videoCodecs && !(v.codec == "hevc" && v.is10Bit && !device.hevcMain10)
+            val hardware = v.codec in device.videoCodecs && !(v.codec == "hevc" && v.is10Bit && !device.hevcMain10) && !(v.codec == "h264" && v.is10Bit)
             if (hardware && (v.width ?: 0) <= device.maxWidth) return null
             if (v.isUhd) return "${v.codec.uppercase()} ${v.width} px sans décodage matériel"
             return null

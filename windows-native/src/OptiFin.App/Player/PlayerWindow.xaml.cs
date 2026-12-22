@@ -73,7 +73,11 @@ public sealed partial class PlayerWindow : Window
     /// <summary>Numéro du flux ouvert dans mpv (les pistes ajoutées n'appartiennent qu'à lui).</summary>
     private int _streamGeneration;
     /// <summary>Reprises automatiques après une coupure en cours de lecture (limitées par titre).</summary>
-    private int _recoveries;
+    /// <summary>Position de la dernière reprise après coupure (une seconde au même endroit est une vraie fin).</summary>
+    private TimeSpan? _recoveredAt;
+    /// <summary>Essais de la reprise en cours ; remis à zéro à la première image.</summary>
+    private int _recoverAttempts;
+    private const int MaxRecoverAttempts = 4;
     /// <summary>Sous-titres déjà ajoutés à mpv pour le flux en cours : adresse → piste mpv.</summary>
     private readonly Dictionary<string, string> _addedSubtitles = [];
     private readonly IntPtr _hwnd;
@@ -435,6 +439,7 @@ public sealed partial class PlayerWindow : Window
     {
         if (_started) return;
         _started = true;
+        _recoverAttempts = 0;
         _startupTimer.Stop();
         if (_startTicks != 0) AppLog.Timing("player", "Première image", _startTicks);
         _startTicks = 0;
@@ -533,12 +538,9 @@ public sealed partial class PlayerWindow : Window
                 return;
             }
             // Coupure en pleine lecture (réseau, serveur redémarré) : reprise là où l'on était.
-            if (_plan is { } current && _recoveries < 3 && _sync is null)
+            if (CanRecover())
             {
-                _recoveries++;
-                AppLog.Warn("player", $"Reprise automatique à {MediaFormat.Clock(_position)} (essai {_recoveries})");
-                ShowPreparing(L.T("Reconnexion…"));
-                LoadStream(current, _position);
+                _ = RecoverAsync(_position);
                 return;
             }
             ShowError(L.T("La lecture s’est interrompue."), error);
@@ -550,6 +552,14 @@ public sealed partial class PlayerWindow : Window
         if (!_started && _plan?.Runtime is { } runtime && _startPosition < runtime - TimeSpan.FromSeconds(30))
         {
             _ = OnStartupFailureAsync("fin du flux avant la première image");
+            return;
+        }
+        // Flux terminé bien avant la fin : coupure réseau, pas la fin du film.
+        if (_started && _plan is { StreamUrl.IsFile: false } && CanRecover()
+            && PlaybackCut.IsCut(_position, _duration > TimeSpan.Zero ? _duration : _plan.Runtime ?? TimeSpan.Zero))
+        {
+            AppLog.Warn("player", "Flux terminé trop tôt");
+            _ = RecoverAsync(_position);
             return;
         }
         if (_sync != null)
@@ -569,6 +579,12 @@ public sealed partial class PlayerWindow : Window
     {
         if (_started || _closing) return;
         _startupTimer.Stop();
+        // Serveur pas encore revenu après une coupure : on insiste avant de changer de méthode.
+        if (_recoverAttempts is > 0 and < MaxRecoverAttempts)
+        {
+            await RecoverAsync(_startPosition);
+            return;
+        }
         AppLog.Warn("player", $"Échec au démarrage ({_plan?.Method.Label()}) : {reason}");
         if (_transcodeTried || _plan?.Method == PlayMethod.Transcode)
         {
@@ -579,6 +595,56 @@ public sealed partial class PlayerWindow : Window
         if (_plan != null) _ = AppServices.Playback!.ReportStoppedAsync(_plan, _startPosition, failed: true);
         _reported = false;
         await StartAsync(_item, _startPosition, forceTranscode: true);
+    }
+
+    private bool CanRecover() => _plan != null && PlaybackCut.CanRecover(_position, _recoveredAt);
+
+    /// <summary>Rouvre le flux à <paramref name="position"/> après une coupure, en insistant un peu.</summary>
+    private async Task RecoverAsync(TimeSpan position)
+    {
+        var generation = _loadGeneration;
+        _recoveredAt = position;
+        while (++_recoverAttempts <= MaxRecoverAttempts)
+        {
+            AppLog.Warn("player", $"Reprise automatique à {MediaFormat.Clock(position)} (essai {_recoverAttempts})");
+            ShowPreparing(L.T("Reconnexion…"));
+            if (_recoverAttempts > 1) await Task.Delay(TimeSpan.FromSeconds(_recoverAttempts));
+            if (generation != _loadGeneration || _closing || _plan is not { } plan) return;
+            if (plan.Method == PlayMethod.DirectPlay)
+            {
+                LoadStream(plan, position);
+                return;
+            }
+            // Flux préparé par le serveur : l'ancien ne repart pas du bon endroit, il en faut un nouveau.
+            try
+            {
+                var next = await AppServices.Playback!.PrepareAsync(plan.ItemId, position, plan.AudioIndex, plan.SubtitleIndex,
+                    plan.Method == PlayMethod.Transcode, AppServices.Settings.EffectiveMaxBitrate, plan.MediaSourceId);
+                if (generation != _loadGeneration || _closing) return;
+                EndServerSession(plan, position);
+                _plan = next;
+                LoadStream(next, position);
+                return;
+            }
+            catch (Exception e)
+            {
+                AppLog.Warn("player", $"Reprise impossible : {e.Message}");
+            }
+        }
+        if (generation == _loadGeneration && !_closing) ShowError(L.T("La lecture s’est interrompue."), null);
+    }
+
+    /// <summary>« Réessayer » : tout repart de zéro, à la position atteinte.</summary>
+    private void Retry()
+    {
+        var position = _started ? _position : _startPosition;
+        EndServerSession(_plan, position);
+        _plan = null;
+        _transcodeTried = false;
+        _recoveredAt = null;
+        _recoverAttempts = 0;
+        SyncVideo();
+        _ = StartAsync(_item, position);
     }
 
     private async Task LoadExtrasAsync(MediaItem item, string? mediaSourceId, int generation)
@@ -631,7 +697,8 @@ public sealed partial class PlayerWindow : Window
         var previous = _plan;
         _plan = null;
         EndServerSession(previous, _position);
-        _recoveries = 0;
+        _recoveredAt = null;
+        _recoverAttempts = 0;
         _extras = PlaybackExtras.Empty;
         _autoSkipped.Clear();
         _upNextDismissed = false;
@@ -735,6 +802,7 @@ public sealed partial class PlayerWindow : Window
     private void WireControls()
     {
         CloseButton.Click += (_, _) => RequestClose();
+        ErrorRetry.Click += (_, _) => Retry();
         ErrorClose.Click += (_, _) => RequestClose();
         InfoButton.Click += (_, _) => ToggleStats(!_stats);
         PlayButton.Click += (_, _) => TogglePlay();
@@ -1119,6 +1187,14 @@ public sealed partial class PlayerWindow : Window
     public void JoinParty(MediaItem item, PartyStart party)
     {
         _syncTimer.Stop();
+        // Lecture en cours close proprement : position enregistrée, transcodage arrêté.
+        SaveLocalPosition();
+        var previous = _plan;
+        _plan = null;
+        EndServerSession(previous, _position);
+        _extras = PlaybackExtras.Empty;
+        _recoveredAt = null;
+        _recoverAttempts = 0;
         SetupParty(party);
         _startPosition = party.Start;
         _transcodeTried = false;

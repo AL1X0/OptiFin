@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:jellyfin_api/jellyfin_api.dart' hide PlayMethod;
 import 'package:optifin/core/media/media_item.dart';
 import 'package:optifin/core/media/media_repository.dart';
+import 'package:optifin/core/network/api_failure.dart';
+import 'package:optifin/core/storage/app_database.dart';
 import 'package:optifin/features/player/data/device_profiles.dart';
 import 'package:optifin/features/player/data/playback_extras_repository.dart';
 import 'package:optifin/features/player/data/playback_repository.dart';
@@ -139,6 +141,9 @@ class FakePlaybackRepository extends PlaybackRepository {
   final prepareCalls = <(int?, int?)>[];
   final prepareOptions = <PlaybackRequestOptions?>[];
   final reports = <String>[];
+
+  /// Serveur injoignable pour les rapports de lecture.
+  bool offline = false;
   Object? prepareError;
 
   @override
@@ -158,15 +163,21 @@ class FakePlaybackRepository extends PlaybackRepository {
   }
 
   @override
-  Future<void> start(PlaybackReport report) async => reports.add('start@${report.position.inSeconds}');
+  Future<void> start(PlaybackReport report) async {
+    if (offline) throw const UnreachableFailure();
+    reports.add('start@${report.position.inSeconds}');
+  }
 
   @override
-  Future<void> progress(PlaybackReport report) async =>
-      reports.add('progress@${report.position.inSeconds}${report.isPaused ? ' paused' : ''}');
+  Future<void> progress(PlaybackReport report) async {
+    if (offline) throw const UnreachableFailure();
+    reports.add('progress@${report.position.inSeconds}${report.isPaused ? ' paused' : ''}');
+  }
 
   @override
   Future<void> stopped(PlaybackReport report) async {
     await Future<void>.delayed(stopDelay);
+    if (offline) throw const UnreachableFailure();
     reports.add('stopped@${report.position.inSeconds}');
   }
 
@@ -203,6 +214,20 @@ class FakeMediaRepository extends MediaRepository {
 
   @override
   Future<MediaItem> item(String id) async => value;
+}
+
+/// Cache en mémoire (aucune base de données dans les tests du lecteur).
+class MemoryCache implements ResponseCache {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String json) async => values[key] = json;
+
+  @override
+  Future<void> clearPrefix(String prefix) async => values.removeWhere((k, _) => k.startsWith(prefix));
 }
 
 const audioFr = MediaTrack(index: 1, type: TrackType.audio, label: 'Français 5.1', language: 'fre', codec: 'eac3');

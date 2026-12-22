@@ -263,7 +263,11 @@ fun PlayerScreen(itemId: String, fromStart: Boolean, onExit: () -> Unit, onPlayI
                 val repeat = e.nativeKeyEvent.repeatCount > 0
                 when (e.key) {
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
-                        if (!repeat) controller.togglePlay()
+                        if (!repeat) when (e.key) {
+                            Key.MediaPlay -> controller.setPlaying(true)
+                            Key.MediaPause -> controller.setPlaying(false)
+                            else -> controller.togglePlay()
+                        }
                         show(focusPlay = !visible)
                         return@onPreviewKeyEvent true
                     }

@@ -179,6 +179,8 @@ class _Analysis {
     if (v == null) return null;
     if (!device.videoCodecs.contains(v.codec)) return 'codec vidéo ${v.codec.toUpperCase()} non pris en charge';
     if (v.codec == 'hevc' && v.is10Bit && !device.hevcMain10) return 'HEVC 10 bits non pris en charge';
+    // Aucun décodeur matériel mobile ne lit le H.264 10 bits (Hi10P, courant pour les animés).
+    if (v.codec == 'h264' && v.is10Bit) return 'H.264 10 bits non pris en charge';
     if ((v.width ?? 0) > device.maxWidth) return 'résolution ${v.width} px > ${device.maxWidth} px';
     if (v.isDolbyVision) {
       if (device.dolbyVisionProfiles.contains(v.dvProfile)) return null;
@@ -203,7 +205,8 @@ class _Analysis {
     if (v.isDolbyVision && v.dvBaseLayer == null) {
       return 'Dolby Vision profil ${v.dvProfile ?? '?'} : couleurs faussées hors lecteur Dolby Vision';
     }
-    final hardware = device.videoCodecs.contains(v.codec) && !(v.codec == 'hevc' && v.is10Bit && !device.hevcMain10);
+    final hardware = device.videoCodecs.contains(v.codec) && !(v.codec == 'hevc' && v.is10Bit && !device.hevcMain10) &&
+        !(v.codec == 'h264' && v.is10Bit);
     if (hardware && (v.width ?? 0) <= device.maxWidth) return null;
     // Décodage logiciel (ffmpeg) : fluide jusqu'en 1080p sur un appareil récent, pas au-delà.
     if (v.isUhd) return '${v.codec.toUpperCase()} ${v.width} px sans décodage matériel';

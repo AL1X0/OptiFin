@@ -17,6 +17,11 @@ class QuickConnectTicket {
   final String secret;
 }
 
+/// L'utilisateur a fermé la feuille Quick Connect.
+class QuickConnectCancelled implements Exception {
+  const QuickConnectCancelled();
+}
+
 /// Connexion : sonde de serveur, login par identifiants, Quick Connect.
 class AuthRepository {
   AuthRepository(this._clientFor);
@@ -116,16 +121,22 @@ class AuthRepository {
     QuickConnectTicket ticket, {
     Duration interval = const Duration(seconds: 3),
     Duration timeout = const Duration(minutes: 10),
+    bool Function()? cancelled,
   }) async {
     final api = _clientFor(server.baseUrl).authentication;
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
+      if (cancelled?.call() ?? false) throw const QuickConnectCancelled();
       try {
         final state = await api.getQuickConnectState(secret: ticket.secret);
+        // Feuille fermée pendant la demande : ne pas ouvrir une session que personne n'attend.
+        if (cancelled?.call() ?? false) throw const QuickConnectCancelled();
         if (state.authenticated ?? false) {
           final result = await api.authenticateWithQuickConnect(body: QuickConnectDto(secret: ticket.secret));
           return _toSession(server, result);
         }
+      } on QuickConnectCancelled {
+        rethrow;
       } catch (e) {
         final failure = ApiFailure.from(e);
         // 404 = ticket expiré ; 401 = QC désactivé entre-temps : inutile d'insister.

@@ -95,7 +95,7 @@ class BackgroundTransfers implements FileTransfers {
     String? displayName,
   }) async {
     final slash = relativePath.lastIndexOf('/');
-    await _downloader.enqueue(
+    final accepted = await _downloader.enqueue(
       DownloadTask(
         taskId: taskId,
         url: url.toString(),
@@ -110,6 +110,8 @@ class BackgroundTransfers implements FileTransfers {
         displayName: displayName ?? '',
       ),
     );
+    // Refus du système (mémoire, tâche en double…) : sans cela la ligne restait « en attente » à vie.
+    if (!accepted) throw StateError('Transfert refusé par le système : $taskId');
   }
 
   Future<DownloadTask?> _task(String taskId) async {

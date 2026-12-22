@@ -90,6 +90,7 @@ void main() {
           const ClientIdentity(clientName: 'OptiFin', deviceName: 'T', deviceId: 'd', version: '1'),
         ),
         playbackRepositoryProvider.overrideWithValue(playback),
+        responseCacheProvider.overrideWithValue(MemoryCache()),
         playbackExtrasRepositoryProvider.overrideWithValue(FakeExtrasRepository()),
         mediaRepositoryProvider.overrideWithValue(FakeMediaRepository(movie)),
         deviceCapabilitiesProvider.overrideWith((ref) async => iphone15Pro.caps),
@@ -224,6 +225,32 @@ void main() {
     await c.setEnginePreference(EnginePreference.auto);
     await settle();
     expect(engines.map((e) => e.name), ['native', 'mpv', 'native']);
+  });
+
+  test('après un échec du natif, changer d’audio ne le relance pas', () async {
+    container = build(failing: {EngineKind.native});
+    final c = await start(container);
+    expect(c.state.decision?.engine, EngineKind.mpv);
+    final created = engines.length;
+    // Sous-titre externe SRT : la décision « idéale » serait le lecteur natif, qui vient d'échouer.
+    await c.selectSubtitle(subExt);
+    await settle();
+    expect(c.state.decision?.engine, EngineKind.mpv);
+    expect(engines, hasLength(created));
+    expect(c.state.phase, PlayerPhase.playing);
+  });
+
+  test('deux changements coup sur coup : un seul moteur reste ouvert', () async {
+    container = build();
+    final c = await start(container);
+    final a = c.selectSubtitle(subPgs);
+    final b = c.selectAudio(audioEn);
+    await Future.wait([a, b]);
+    await settle();
+    expect(engines.where((e) => !e.disposed), hasLength(1));
+    expect(c.state.engine, engines.last);
+    expect(c.state.plan?.subtitleIndex, 4);
+    expect(c.state.plan?.audioIndex, 2);
   });
 }
 

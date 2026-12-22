@@ -12,6 +12,7 @@ import '../../core/media/formatters.dart';
 import '../../core/media/media_item.dart';
 import '../../core/network/api_failure.dart';
 import '../../core/providers.dart';
+import '../player/data/playback_repository.dart';
 import '../player/domain/playback_plan.dart';
 import '../player/domain/playback_reporter.dart';
 import '../player/presentation/playback_providers.dart';
@@ -86,10 +87,15 @@ class RemoteControlClient {
     return parseRemoteDevices(r.data ?? const [], _deviceId);
   });
 
-  Future<void> play(String sessionId, String itemId, Duration start) => _guard(
+  Future<void> play(String sessionId, String itemId, Duration start, {String? mediaSourceId}) => _guard(
     () => _dio.post<void>(
       '/Sessions/$sessionId/Playing',
-      queryParameters: {'playCommand': 'PlayNow', 'itemIds': itemId, 'startPositionTicks': durationToTicks(start)},
+      queryParameters: {
+        'playCommand': 'PlayNow',
+        'itemIds': itemId,
+        'startPositionTicks': durationToTicks(start),
+        'mediaSourceId': ?mediaSourceId,
+      },
     ),
   );
 
@@ -112,12 +118,110 @@ final remoteControlProvider = Provider<RemoteControlClient>((ref) {
 });
 
 /// Choix de l'appareil, lancement du titre, puis télécommande.
-Future<void> showPlayOnSheet(BuildContext context, {required MediaItem item, required Duration start}) =>
-    showOFSheet<void>(context, builder: (_) => _PlayOnSheet(item: item, start: start));
+Future<void> showPlayOnSheet(
+  BuildContext context, {
+  required MediaItem item,
+  required Duration start,
+  String? mediaSourceId,
+}) => showOFSheet<void>(
+  context,
+  builder: (_) => _PlayOnSheet(item: item, start: start, mediaSourceId: mediaSourceId),
+);
+
+/// Titre en cours sur un Chromecast.
+class CastSession {
+  const CastSession({required this.item, required this.plan, required this.start, this.state});
+
+  final MediaItem item;
+  final PlaybackPlan plan;
+  final Duration start;
+
+  /// Dernier état connu de l'appareil (null juste après le lancement).
+  final CastState? state;
+
+  Duration get position => state?.position ?? start;
+
+  CastSession withState(CastState s) => CastSession(item: item, plan: plan, start: start, state: s);
+}
+
+/// Suivi du Chromecast pour toute l'app : la position continue de partir au serveur (reprise,
+/// « vu ») une fois la feuille « Lire sur… » fermée, et la télécommande se retrouve en la rouvrant.
+final castSessionProvider = NotifierProvider<CastSessionController, CastSession?>(CastSessionController.new);
+
+class CastSessionController extends Notifier<CastSession?> {
+  Timer? _timer;
+  int _ticks = 0;
+  PlaybackRepository? _repository;
+
+  @override
+  CastSession? build() {
+    ref.onDispose(() => _timer?.cancel());
+    return null;
+  }
+
+  void begin(CastSession session, PlaybackRepository repository) {
+    _finish();
+    _repository = repository;
+    _ticks = 0;
+    state = session;
+    unawaited(repository.start(_report(session, session.start, false)).catchError((Object _) {}));
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_refresh()));
+  }
+
+  static PlaybackReport _report(CastSession s, Duration position, bool paused) => PlaybackReport(
+    itemId: s.plan.itemId,
+    mediaSourceId: s.plan.mediaSourceId,
+    playSessionId: s.plan.playSessionId,
+    method: s.plan.method,
+    position: position,
+    isPaused: paused,
+  );
+
+  /// État de la diffusion ; la position part au serveur toutes les 10 s, pour la reprise.
+  Future<void> _refresh() async {
+    final session = state;
+    if (session == null) return;
+    final CastState cast;
+    try {
+      cast = await Chromecast.state();
+    } on PlatformException {
+      return;
+    }
+    if (!identical(state, session)) return;
+    _ticks++;
+    // Coupé : l'appareil annonce 0, la dernière position connue est la bonne.
+    if (cast.finished || !cast.connected && _ticks > 5) {
+      if (cast.finished && cast.position > Duration.zero) state = session.withState(cast);
+      await stop();
+      return;
+    }
+    state = session.withState(cast);
+    if (_ticks % 10 == 0) {
+      unawaited(_repository?.progress(_report(session, cast.position, cast.paused)).catchError((Object _) {}));
+    }
+  }
+
+  /// Fin du suivi : dernière position envoyée au serveur.
+  void _finish() {
+    _timer?.cancel();
+    final session = state;
+    if (session == null) return;
+    state = null;
+    unawaited(_repository?.stopped(_report(session, session.position, false)).catchError((Object _) {}));
+  }
+
+  Future<void> stop() async {
+    _finish();
+    await Chromecast.disconnect();
+  }
+}
 
 class _PlayOnSheet extends ConsumerStatefulWidget {
-  const _PlayOnSheet({required this.item, required this.start});
+  const _PlayOnSheet({required this.item, required this.start, this.mediaSourceId});
   final MediaItem item;
+
+  /// Version choisie sur la fiche (null = celle du serveur).
+  final String? mediaSourceId;
   final Duration start;
 
   @override
@@ -135,9 +239,6 @@ class _PlayOnSheetState extends ConsumerState<_PlayOnSheet> {
   List<CastDevice> _castDevices = const [];
   Timer? _discovery;
   String? _connecting;
-  CastState? _castState;
-  PlaybackPlan? _castPlan;
-  int _castTicks = 0;
 
   RemoteControlClient get _remote => ref.read(remoteControlProvider);
 
@@ -180,11 +281,13 @@ class _PlayOnSheetState extends ConsumerState<_PlayOnSheet> {
       final plan = await repository.prepare(
         itemId: widget.item.id,
         start: widget.start,
+        mediaSourceId: widget.mediaSourceId,
         subtitleIndex: -1,
         options: castRequestOptions(),
         maxStreamingBitrate: 20000000,
       );
-      await Chromecast.connect(device.id);
+      // Déjà connecté (autre titre en cours) : le nouveau le remplace, sans reconnexion.
+      if (ref.read(castSessionProvider) == null) await Chromecast.connect(device.id);
       final poster = ref
           .read(imageUrlBuilderProvider)
           .maybe(widget.item.poster, logicalWidth: 300, devicePixelRatio: 1);
@@ -209,9 +312,9 @@ class _PlayOnSheetState extends ConsumerState<_PlayOnSheet> {
         });
         return;
       }
-      _castPlan = plan;
-      unawaited(repository.start(_castReport(plan, widget.start, false)).catchError((Object _) {}));
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_refreshCast()));
+      ref
+          .read(castSessionProvider.notifier)
+          .begin(CastSession(item: widget.item, plan: plan, start: widget.start), repository);
       setState(() => _connecting = null);
     } on ApiFailure catch (e) {
       if (mounted) {
@@ -230,50 +333,6 @@ class _PlayOnSheetState extends ConsumerState<_PlayOnSheet> {
     }
   }
 
-  PlaybackReport _castReport(PlaybackPlan plan, Duration position, bool paused) => PlaybackReport(
-    itemId: plan.itemId,
-    mediaSourceId: plan.mediaSourceId,
-    playSessionId: plan.playSessionId,
-    method: plan.method,
-    position: position,
-    isPaused: paused,
-  );
-
-  /// État de la diffusion ; la position part au serveur toutes les 10 s, pour la reprise.
-  Future<void> _refreshCast() async {
-    final plan = _castPlan;
-    if (plan == null) return;
-    final state = await Chromecast.state();
-    if (!mounted) return;
-    setState(() {
-      _castState = state;
-      if (state.failed) _error = L.t('Le Chromecast n’a pas pu lire ce titre.');
-    });
-    if (state.finished || !state.connected && _castTicks > 5) {
-      await _stopCast(position: state.position);
-      return;
-    }
-    if (++_castTicks % 10 == 0) {
-      unawaited(ref.read(playbackRepositoryProvider).progress(_castReport(plan, state.position, state.paused)).catchError((Object _) {}));
-    }
-  }
-
-  Future<void> _stopCast({Duration? position}) async {
-    final plan = _castPlan;
-    _timer?.cancel();
-    _castPlan = null;
-    if (plan != null) {
-      unawaited(
-        ref
-            .read(playbackRepositoryProvider)
-            .stopped(_castReport(plan, position ?? _castState?.position ?? widget.start, false))
-            .catchError((Object _) {}),
-      );
-    }
-    await Chromecast.disconnect();
-    if (mounted) Navigator.of(context).pop();
-  }
-
   Future<void> _load() async {
     try {
       final devices = await _remote.devices();
@@ -285,7 +344,12 @@ class _PlayOnSheetState extends ConsumerState<_PlayOnSheet> {
 
   Future<void> _choose(RemoteDevice device) async {
     try {
-      await _remote.play(device.sessionId, widget.item.id, widget.start);
+      await _remote.play(
+        device.sessionId,
+        widget.item.id,
+        widget.start,
+        mediaSourceId: widget.mediaSourceId,
+      );
       if (!mounted) return;
       setState(() => _active = device);
       _timer = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_refresh()));
@@ -319,19 +383,40 @@ class _PlayOnSheetState extends ConsumerState<_PlayOnSheet> {
   @override
   Widget build(BuildContext context) {
     final active = _active;
-    final cast = _castState;
+    final session = ref.watch(castSessionProvider);
+    final cast = session?.state;
+    // Diffusion arrêtée ou terminée : la feuille n'a plus rien à piloter.
+    ref.listen(castSessionProvider, (before, after) {
+      if (before != null && after == null && _connecting == null && mounted) unawaited(Navigator.of(context).maybePop());
+    });
+    final failed = cast?.failed ?? false;
     return Padding(
       padding: const EdgeInsets.fromLTRB(OFSpacing.xl, OFSpacing.sm, OFSpacing.xl, OFSpacing.xl),
-      child: _castPlan != null
-          ? _panel(
-              device: cast?.device ?? L.t('Chromecast'),
-              title: widget.item.name,
-              position: cast?.position ?? widget.start,
-              runtime: cast == null || cast.duration == Duration.zero ? _castPlan!.runtime : cast.duration,
-              paused: cast?.paused ?? false,
-              onSeek: (p) => unawaited(Chromecast.seek(p)),
-              onPlayPause: () => unawaited((cast?.paused ?? false) ? Chromecast.play() : Chromecast.pause()),
-              onStop: () => unawaited(_stopCast()),
+      child: session != null && _connecting == null
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (failed) Text(L.t('Le Chromecast n’a pas pu lire ce titre.'), style: OFTypography.callout),
+                _panel(
+                  device: cast?.device ?? L.t('Chromecast'),
+                  title: session.item.name,
+                  position: session.position,
+                  runtime: cast == null || cast.duration == Duration.zero ? session.plan.runtime : cast.duration,
+                  paused: cast?.paused ?? false,
+                  onSeek: (p) => unawaited(Chromecast.seek(p)),
+                  onPlayPause: () => unawaited((cast?.paused ?? false) ? Chromecast.play() : Chromecast.pause()),
+                  onStop: () => unawaited(ref.read(castSessionProvider.notifier).stop()),
+                ),
+                if (session.item.id != widget.item.id) ...[
+                  const SizedBox(height: OFSpacing.lg),
+                  OFButton.secondary(
+                    label: L.f('Lire « {0} »', [widget.item.name]),
+                    icon: Icons.cast_rounded,
+                    onPressed: () => unawaited(_chooseCast(CastDevice('', cast?.device ?? L.t('Chromecast')))),
+                  ),
+                ],
+              ],
             )
           : active == null
           ? _list()

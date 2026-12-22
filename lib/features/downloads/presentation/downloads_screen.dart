@@ -77,6 +77,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final controller = messenger.showSnackBar(
       SnackBar(
         duration: const Duration(seconds: 5),
+        // Avec un bouton, Flutter garde le message affiché indéfiniment par défaut : la
+        // suppression n'avait jamais lieu tant qu'on ne le balayait pas.
+        persist: false,
         content: Text(L.t('Supprimé')),
         action: SnackBarAction(
           label: L.t('Annuler'),

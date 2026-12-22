@@ -108,7 +108,8 @@ data class DeviceCapabilities(
         private fun dolbyVisionProfile(profile: Int): Int? = when (profile) {
             CodecProfileLevel.DolbyVisionProfileDvheDtr -> 4
             CodecProfileLevel.DolbyVisionProfileDvheStn -> 5
-            CodecProfileLevel.DolbyVisionProfileDvheDth -> 7
+            CodecProfileLevel.DolbyVisionProfileDvheDth -> 6
+            CodecProfileLevel.DolbyVisionProfileDvheDtb -> 7
             CodecProfileLevel.DolbyVisionProfileDvheSt -> 8
             CodecProfileLevel.DolbyVisionProfileDvavSe -> 9
             else -> if (Build.VERSION.SDK_INT >= 30 && profile == CodecProfileLevel.DolbyVisionProfileDvav110) 10 else null

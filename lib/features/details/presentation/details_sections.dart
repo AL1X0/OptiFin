@@ -179,7 +179,7 @@ class EpisodeTile extends ConsumerWidget {
 
     return Semantics(
       button: true,
-      label: [title, ?duration, if (user.played) 'vu'].join(', '),
+      label: [title, ?duration, if (user.played) L.t('vu')].join(', '),
       excludeSemantics: true,
       onTap: () => context.openItem(episode, heroTag: heroTag),
       child: InkWell(

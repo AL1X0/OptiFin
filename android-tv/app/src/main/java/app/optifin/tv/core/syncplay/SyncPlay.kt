@@ -74,7 +74,7 @@ object SyncPlayParser {
         val data = root["Data"]
         when (root.str("MessageType")) {
             "ForceKeepAlive" -> KeepAliveRequest((data as? JsonPrimitive)?.intOrNull ?: 60)
-            "SyncPlayCommand" -> CommandReceived(command(data!!.jsonObject))
+            "SyncPlayCommand" -> command(data!!.jsonObject)?.let(::CommandReceived)
             "SyncPlayGroupUpdate" -> groupUpdate(data!!.jsonObject)
             "Play" -> {
                 val play = data!!.jsonObject
@@ -115,13 +115,14 @@ object SyncPlayParser {
 
     fun group(e: JsonObject) = GroupInfo(
         e.str("GroupId") ?: "", e.str("GroupName") ?: L.t("Soirée"), state(e.str("State")),
-        (e[L.t("Participants")] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotEmpty() } } ?: emptyList(),
+        (e["Participants"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotEmpty() } } ?: emptyList(),
     )
 
     fun groups(e: JsonElement): List<GroupInfo> = (e as? JsonArray)?.map { group(it.jsonObject) } ?: emptyList()
 
-    fun command(e: JsonObject) = SyncCommand(
-        runCatching { SyncCommandKind.valueOf(e.str("Command") ?: "") }.getOrDefault(SyncCommandKind.Stop),
+    /** null : ordre inconnu (serveur plus récent), ignoré plutôt que pris pour un arrêt. */
+    fun command(e: JsonObject): SyncCommand? = SyncCommand(
+        SyncCommandKind.entries.firstOrNull { it.name == e.str("Command") } ?: return null,
         e.str("PlaylistItemId") ?: "", time(e, "When"), e.long("PositionTicks") / 10_000, time(e, "EmittedAt"),
     )
 
@@ -175,6 +176,8 @@ class SyncPlayClient(private val api: JellyfinClient, val time: TimeSync = TimeS
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var socket: WebSocket? = null
     private var loop: Job? = null
+    /** Ping : une connexion morte (Wi-Fi coupé, box en veille) est vue en moins d'une minute. */
+    private val http = JellyfinClient.http.newBuilder().pingInterval(30, java.util.concurrent.TimeUnit.SECONDS).build()
     @Volatile private var keepAliveSeconds = 30
 
     private val _group = MutableStateFlow<GroupInfo?>(null)
@@ -192,7 +195,7 @@ class SyncPlayClient(private val api: JellyfinClient, val time: TimeSync = TimeS
                 val closed = kotlinx.coroutines.CompletableDeferred<Unit>()
                 val url = api.resolve("socket").toString().replaceFirst("http", "ws")
                 val request = Request.Builder().url(url).header("Authorization", api.authorizationHeader).build()
-                socket = JellyfinClient.http.newWebSocket(request, object : WebSocketListener() {
+                socket = http.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         _connected.value = true
                         backoff = 2_000L
@@ -202,6 +205,12 @@ class SyncPlayClient(private val api: JellyfinClient, val time: TimeSync = TimeS
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
+
+                    // Le serveur ferme (redémarrage) : sans réponse, la connexion restait « ouverte » pour rien.
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(1000, null)
+                        closed.complete(Unit)
+                    }
 
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         closed.complete(Unit)

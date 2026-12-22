@@ -6,6 +6,9 @@ import '../../../app/router.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/network/image_url.dart';
 import '../../../core/providers.dart';
+import '../../downloads/domain/download.dart';
+import '../../downloads/presentation/downloads_providers.dart';
+import '../../syncplay/presentation/watch_party_controller.dart';
 import '../data/account_store.dart';
 import '../../../core/l10n/l.dart';
 
@@ -47,10 +50,16 @@ class AccountSwitcherSheet extends ConsumerWidget {
                 ? Icon(Icons.check_rounded, color: Theme.of(context).colorScheme.primary)
                 : null,
             onTap: () async {
+              // Lus avant la fermeture : la feuille n'existe plus quand la bascule se termine.
+              final sessions = ref.read(sessionControllerProvider.notifier);
+              final router = ref.read(routerProvider);
               Navigator.of(context).pop();
               if (s.account.id == current?.account.id) return;
-              final ok = await ref.read(sessionControllerProvider.notifier).switchTo(s.account.id);
-              if (!ok && context.mounted) context.go(Routes.connect);
+              if (await sessions.switchTo(s.account.id)) return;
+              rootMessengerKey.currentState?.showSnackBar(
+                SnackBar(content: Text(L.f('Reconnectez-vous pour utiliser le compte de {0}.', [s.account.userName]))),
+              );
+              router.go(Routes.connect);
             },
           ),
         const Divider(height: OFSpacing.xl),
@@ -74,8 +83,35 @@ class AccountSwitcherSheet extends ConsumerWidget {
           leading: const Icon(Icons.logout_rounded, color: OFColors.danger),
           title: Text(L.t('Se déconnecter'), style: OFTypography.headline.copyWith(color: OFColors.danger)),
           onTap: () async {
+            final sessions = ref.read(sessionControllerProvider.notifier);
+            final downloads = await ref.read(downloadsProvider.future).catchError((Object _) => const <DownloadEntry>[]);
+            if (!context.mounted) return;
+            // Les fichiers téléchargés appartiennent au compte : ils partent avec lui.
+            if (downloads.isNotEmpty) {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: Text(L.t('Se déconnecter ?')),
+                  content: Text(
+                    L.count(
+                      downloads.length,
+                      '{0} titre téléchargé sera supprimé de cet appareil.',
+                      '{0} titres téléchargés seront supprimés de cet appareil.',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(L.t('Annuler'))),
+                    TextButton(
+                      onPressed: () => Navigator.of(dialog).pop(true),
+                      child: Text(L.t('Se déconnecter'), style: const TextStyle(color: OFColors.danger)),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
+            }
             Navigator.of(context).pop();
-            await ref.read(sessionControllerProvider.notifier).signOut();
+            await sessions.signOut();
           },
         ),
       ],

@@ -23,7 +23,10 @@ const _bitmapSubtitleFormats = ['pgs', 'pgssub', 'dvdsub', 'dvbsub', 'vobsub', '
 /// Profil libmpv : lit pratiquement tout en Direct Play (décodage matériel
 /// VideoToolbox / MediaCodec, repli logiciel ffmpeg). Le transcodage ne sert
 /// qu'en cas de débit insuffisant : HLS H.264/HEVC + AAC/AC3.
-Map<String, Object?> mpvDeviceProfile({int maxStreamingBitrate = defaultMaxStreamingBitrate}) => {
+Map<String, Object?> mpvDeviceProfile({
+  int maxStreamingBitrate = defaultMaxStreamingBitrate,
+  bool externalBitmaps = false,
+}) => {
   'Name': 'OptiFin (mpv)',
   'MaxStreamingBitrate': maxStreamingBitrate,
   'MaxStaticBitrate': 400000000,
@@ -56,6 +59,9 @@ Map<String, Object?> mpvDeviceProfile({int maxStreamingBitrate = defaultMaxStrea
     for (final f in [..._textSubtitleFormats, ..._bitmapSubtitleFormats]) {'Format': f, 'Method': 'Embed'},
     // Transcodage : sous-titres texte servis à part (rendu mpv), image → incrustés par le serveur.
     for (final f in _textSubtitleFormats) {'Format': f, 'Method': 'External'},
+    // Lecture directe : les fichiers image à côté de la vidéo (.sup…) sont lus par mpv.
+    if (externalBitmaps)
+      for (final f in _bitmapSubtitleFormats) {'Format': f, 'Method': 'External'},
     for (final f in _bitmapSubtitleFormats) {'Format': f, 'Method': 'Encode'},
   ],
 };
@@ -197,7 +203,7 @@ class PlaybackRequestOptions {
   factory PlaybackRequestOptions.forDecision(EngineDecision d, DeviceCapabilities caps, int maxBitrate) {
     final profile = d.isNative
         ? nativeDeviceProfile(caps, maxStreamingBitrate: maxBitrate)
-        : mpvDeviceProfile(maxStreamingBitrate: maxBitrate);
+        : mpvDeviceProfile(maxStreamingBitrate: maxBitrate, externalBitmaps: d.delivery == Delivery.directPlay);
     return switch (d.delivery) {
       Delivery.directPlay => PlaybackRequestOptions(deviceProfile: profile),
       // Remux : la vidéo est copiée (HDR/DV intacts), seul l'emballage (et l'audio si besoin) change.

@@ -7,15 +7,20 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/providers.dart';
 import '../../downloads/presentation/downloads_providers.dart';
 import '../../home/presentation/home_providers.dart';
+import '../../player/presentation/playback_providers.dart';
 
 final itemProvider = FutureProvider.autoDispose.family<MediaItem, String>((ref, id) async {
+  final media = ref.watch(mediaRepositoryProvider);
   try {
-    return await ref.watch(mediaRepositoryProvider).item(id);
+    final item = await media.item(id);
+    // Lu sans serveur depuis : la fiche doit reprendre à cette position, pas à l'ancienne.
+    if (await ref.read(offlineProgressProvider).of(id).catchError((Object _) => null) == null) return item;
+    return await ref.read(offlineProgressFlushProvider)() == 0 ? item : await media.item(id);
   } catch (e) {
     // Hors connexion : la fiche enregistrée avec le téléchargement.
     final local = await ref.read(downloadsRepositoryProvider).local(id).catchError((Object _) => null);
     if (local == null) rethrow;
-    return MediaMapper.fromDto(local.item);
+    return ref.read(offlineProgressProvider).apply(MediaMapper.fromDto(local.item));
   }
 });
 
@@ -84,6 +89,9 @@ class UserStateController extends Notifier<UserState?> {
       state = await call(ref.read(mediaRepositoryProvider));
       // Les rangées de l'accueil (Reprendre, À suivre, Favoris) en dépendent.
       ref.invalidate(homeProvider);
+      // « Suivant » d'une série, fiche ouverte derrière, plan préchargé : recalculés aussi.
+      ref.invalidate(nextUpForSeriesProvider);
+      ref.invalidate(episodesProvider);
     } on ApiFailure {
       state = previous;
       rethrow;
