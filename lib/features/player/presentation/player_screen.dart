@@ -15,6 +15,7 @@ import '../../../app/router.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../domain/engine_selector.dart';
 import '../domain/playback_engine.dart';
+import 'keep_awake.dart';
 import 'player_controller.dart';
 import 'player_overlays.dart';
 import 'player_menu.dart';
@@ -95,7 +96,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final controller = ref.read(provider.notifier);
     final engine = state.engine;
 
-    return PopScope(
+    final screen = PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         // Retour : d'abord le menu (et, sur TV, les contrôles), puis la fermeture du lecteur.
@@ -179,6 +180,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           ),
         ),
       ),
+    );
+    final playing = state.phase == PlayerPhase.playing;
+    return KeepAwake(
+      engine: playing ? engine : null,
+      hold: state.phase == PlayerPhase.preparing || (playing && (state.reloading || state.party != null)),
+      child: screen,
     );
   }
 
