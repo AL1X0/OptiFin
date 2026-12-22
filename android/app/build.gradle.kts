@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Clé permanente des APK publiés, hors dépôt (android/signing.properties ou variables d'environnement).
+// Sans elle, la clé de debug du poste est utilisée : chaque machine de compilation en a une
+// différente, et Android refuse alors de mettre à jour l'app installée.
+val signing = Properties().apply {
+    val file = rootProject.file("signing.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun signingValue(key: String): String? =
+    (signing.getProperty(key) ?: System.getenv("OPTIFIN_ANDROID_" + key.uppercase()))?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "app.optifin.optifin"
@@ -30,11 +42,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            signingValue("storeFile")?.let {
+                storeFile = file(it)
+                storePassword = signingValue("storePassword")
+                keyAlias = signingValue("keyAlias")
+                keyPassword = signingValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+                ?: signingConfigs.getByName("debug")
         }
     }
 }

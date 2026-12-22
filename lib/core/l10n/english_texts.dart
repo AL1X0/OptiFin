@@ -100,5 +100,11 @@ const englishTexts = <String, String>{
   'Connexion perdue. Reprise de la lecture…': 'Connection lost. Resuming playback…', 'Votre session a expiré. Reconnectez-vous.': 'Your session has expired. Please sign in again.',
   'Reconnectez-vous pour utiliser le compte de {0}.': 'Sign in again to use {0}’s account.', 'Se déconnecter ?': 'Sign out?',
   '{0} titre téléchargé sera supprimé de cet appareil.': '{0} downloaded title will be removed from this device.', '{0} titres téléchargés seront supprimés de cet appareil.': '{0} downloaded titles will be removed from this device.',
+  'Mise à jour': 'Update', 'Rechercher une mise à jour': 'Check for updates', 'Recherche en cours…': 'Checking…', 'OptiFin est à jour (version {0}).': 'OptiFin is up to date (version {0}).',
+  'La version {0} est disponible ({1} Mo). Vous avez la version {2}.': 'Version {0} is available ({1} MB). You have version {2}.', 'Ouvrir dans SideStore': 'Open in SideStore', 'Télécharger et installer': 'Download and install',
+  'Téléchargement… {0} %': 'Downloading… {0}%', 'Autorisez OptiFin à installer des applis, puis revenez ici et relancez la mise à jour.': 'Allow OptiFin to install apps, then come back here and start the update again.', 'Ouvrir le réglage': 'Open the setting',
+  'Cette version est signée avec une autre clé : Android refuse de l’installer par-dessus. Désinstallez OptiFin, puis installez-la depuis la page de téléchargement. Vos téléchargements et vos comptes seront à remettre.': 'This version is signed with a different key, so Android will not install it over the current one. Uninstall OptiFin, then install it from the download page. You will need to sign in again and re-download your titles.',
+  'Ouvrir la page de téléchargement': 'Open the download page', 'Terminez l’installation dans SideStore.': 'Finish the installation in SideStore.', 'Confirmez l’installation à l’écran.': 'Confirm the installation on screen.', 'Relancer l’installation': 'Start the installation again',
+  'Impossible de vérifier : connexion à GitHub indisponible.': 'Could not check: GitHub is unreachable.', 'Le téléchargement est incomplet ou abîmé. Réessayez.': 'The download is incomplete or damaged. Try again.',
   'Lire « {0} »': 'Play “{0}”', 'Bande-annonce': 'Trailer', 'Studio': 'Studio', 'vu': 'watched',
 };

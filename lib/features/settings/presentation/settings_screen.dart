@@ -14,6 +14,7 @@ import '../../player/domain/playback_engine.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../domain/app_settings.dart';
 import 'settings_providers.dart';
+import 'update_sheet.dart';
 import '../../../core/l10n/l.dart';
 
 /// Paramètres : lecture, langues, sous-titres, stockage, compte, debug.
@@ -267,6 +268,11 @@ class SettingsScreen extends ConsumerWidget {
             _Tile(icon: Icons.developer_board_rounded, title: L.t('Capacités de l’appareil'), value: device.summary),
           _Section(L.t('À propos')),
           _Tile(icon: Icons.info_outline_rounded, title: 'OptiFin', value: L.f('Version {0}', [identity.version])),
+          _Tile(
+            icon: Icons.system_update_rounded,
+            title: L.t('Rechercher une mise à jour'),
+            onTap: () => showUpdateSheet(context),
+          ),
                   _Tile(
                     icon: Icons.description_outlined,
                     title: L.t('Licences'),

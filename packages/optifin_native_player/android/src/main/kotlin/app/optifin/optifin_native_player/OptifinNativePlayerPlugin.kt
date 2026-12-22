@@ -114,7 +114,24 @@ class OptifinNativePlayerPlugin :
                 applyParams()
                 result.success(pipSupported())
             }
+            "updateAbis" -> result.success(Build.SUPPORTED_ABIS.toList())
+            "updateCanInstall" -> result.success(updates.canInstall())
+            "updateOpenPermission" -> result.reply { updates.openPermission() }
+            "updateSameSignature" -> result.reply { updates.sameSignature(call.argument<String>("path")!!) }
+            "updateInstall" -> result.reply { updates.install(call.argument<String>("path")!!) }
             else -> result.notImplemented()
+        }
+    }
+
+    private val updates by lazy { AppUpdateInstaller(context) }
+
+    /** Réponse de [action], ou erreur lisible côté Dart (réglage absent, installateur bloqué…). */
+    private fun MethodChannel.Result.reply(action: () -> Any?) {
+        try {
+            val value = action()
+            success(if (value is Unit) null else value)
+        } catch (e: Exception) {
+            error("update", e.message, null)
         }
     }
 
