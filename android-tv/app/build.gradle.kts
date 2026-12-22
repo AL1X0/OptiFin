@@ -79,7 +79,11 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             // Textes français attendus par les tests, quelle que soit la langue du poste.
-            all { it.systemProperty("optifin.language", "fr") }
+            all {
+                it.systemProperty("optifin.language", "fr")
+                // Raison de l'échec dans le journal de la CI, pas seulement dans le rapport HTML.
+                it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+            }
         }
     }
 }

@@ -148,8 +148,8 @@ class TvUiTest {
         press(Key.DirectionCenter)
         waitFor { onDetailsButton() && (exists("Distribution") || exists("Saisons") || exists("Épisodes")) }
         capture("06-fiche")
-        assertTrue("OK sur une carte ouvre sa fiche, focus sur la lecture", onDetailsButton())
-        assertTrue("la fiche détaille le titre", exists("Distribution") || exists("Saisons") || exists("Épisodes"))
+        assertTrue("OK sur une carte ouvre sa fiche, focus sur la lecture ; à l'écran : ${texts(focusedOnly = false)}", onDetailsButton())
+        assertTrue("la fiche détaille le titre ; à l'écran : ${texts(focusedOnly = false)}", exists("Distribution") || exists("Saisons") || exists("Épisodes"))
         press(Key.DirectionDown, 2)
         capture("07-fiche-bas")
         press(Key.DirectionUp, 3)
