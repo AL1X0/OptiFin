@@ -316,6 +316,12 @@ public sealed partial class LibraryPage : Page
             var generation = _generation;
             while (_items.Count <= index && _items.Count < _total && generation == _generation && !ct.IsCancellationRequested)
             {
+                // Page déjà demandée par le défilement : on l'attend, sinon le saut s'arrêtait là.
+                if (_loadingFor == generation)
+                {
+                    await Task.Delay(50, ct);
+                    continue;
+                }
                 var before = _items.Count;
                 await LoadPageAsync(generation, ct);
                 if (_items.Count == before) break;

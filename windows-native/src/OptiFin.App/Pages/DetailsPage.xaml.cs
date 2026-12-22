@@ -726,6 +726,19 @@ public sealed partial class DetailsPage : Page
         catch (ApiException e)
         {
             AppLog.Warn("details", $"Épisodes indisponibles : {e.Message}");
+            if (ct.IsCancellationRequested) return;
+            // Jamais les épisodes d'une autre saison sous l'onglet choisi.
+            if (replace) target.Children.Clear();
+            var failed = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Padding = new Thickness(Gutter, 0, Gutter, 0) };
+            failed.Children.Add(new TextBlock { Text = e.UserMessage, Style = Ui.StyleOf("OFCaption"), VerticalAlignment = VerticalAlignment.Center });
+            var retry = Ui.Secondary(L.T("Réessayer"));
+            retry.Click += (_, _) =>
+            {
+                target.Children.Remove(failed);
+                _ = EpisodesAsync(seriesId, seasonId, media, ct, target, replace);
+            };
+            failed.Children.Add(retry);
+            target.Children.Add(failed);
             return;
         }
         if (ct.IsCancellationRequested) return;

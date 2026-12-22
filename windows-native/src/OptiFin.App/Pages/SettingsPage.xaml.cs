@@ -196,7 +196,7 @@ public sealed partial class SettingsPage : Page
             try
             {
                 status.Text = L.T("Recherche…");
-                var update = await AppUpdater.CheckAsync();
+                var update = await AppUpdater.CheckAsync(required: true);
                 if (update is null)
                 {
                     status.Text = L.T("OptiFin est à jour.");
@@ -204,6 +204,10 @@ public sealed partial class SettingsPage : Page
                 }
                 status.Text = L.F("Version {0} disponible.", update.Version);
                 if (XamlRoot != null) await UpdateDialog.ShowAsync(XamlRoot, update);
+            }
+            catch (Exception)
+            {
+                status.Text = L.T("Impossible de vérifier : connexion à GitHub indisponible.");
             }
             finally
             {

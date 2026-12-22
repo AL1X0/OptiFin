@@ -79,7 +79,15 @@ public sealed class DownloadManager : IDisposable
         }
         catch (Exception e)
         {
-            AppLog.Warn("downloads", $"Liste des téléchargements illisible : {e.Message}");
+            AppLog.Warn("downloads", $"Liste des téléchargements illisible, copie gardée dans downloads.json.bak : {e.Message}");
+            try
+            {
+                File.Copy(_index, _index + ".bak", overwrite: true);
+            }
+            catch (Exception copy) when (copy is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn("downloads", $"Copie impossible : {copy.Message}");
+            }
             return [];
         }
     }
@@ -174,7 +182,12 @@ public sealed class DownloadManager : IDisposable
                 }
                 if (user?.LastPlayedDate > localWatchedAt)
                 {
-                    lock (_gate) record.LocalPositionTicks = user.PlaybackPositionTicks ?? 0;
+                    lock (_gate)
+                    {
+                        // Relu sur ce PC pendant la requête : cette position-là est la plus récente.
+                        if (record.LocalWatchedAt != localWatchedAt) continue;
+                        record.LocalPositionTicks = user.PlaybackPositionTicks ?? 0;
+                    }
                     AppLog.Info("downloads", $"« {record.Name} » : position plus récente sur le serveur, gardée");
                 }
                 else if (dto != null && localPositionTicks is { } ticks)
@@ -184,7 +197,11 @@ public sealed class DownloadManager : IDisposable
                     await api.PostAsync("Sessions/Playing/Stopped", JellyfinClient.Json(report, JellyfinJson.Default.PlaybackReportDto), ct: ct).ConfigureAwait(false);
                     AppLog.Info("downloads", $"« {record.Name} » : position hors ligne envoyée au serveur");
                 }
-                lock (_gate) record.PositionUnsent = false;
+                lock (_gate)
+                {
+                    // Position enregistrée pendant l'envoi : elle reste à transmettre.
+                    if (record.LocalWatchedAt == localWatchedAt) record.PositionUnsent = false;
+                }
                 Save();
             }
         }
@@ -413,6 +430,24 @@ public sealed class DownloadManager : IDisposable
         }
     }
 
+    /// <summary>
+    /// Ouvre le flux à l'octet voulu. Fichier partiel déjà entier (appli fermée juste avant de le
+    /// renommer) ou plus long que l'original : le serveur répond 416, on repart de zéro.
+    /// </summary>
+    private static async Task<HttpResponseMessage> OpenAsync(JellyfinClient api, string url, string part, long offset, CancellationToken ct)
+    {
+        try
+        {
+            return await api.GetResponseAsync(url, offset, ct).ConfigureAwait(false);
+        }
+        catch (ApiException e) when (e.Status == 416 && offset > 0)
+        {
+            AppLog.Info("downloads", "Reprise refusée par le serveur : téléchargement repris du début");
+            File.Delete(part);
+            return await api.GetResponseAsync(url, 0, ct).ConfigureAwait(false);
+        }
+    }
+
     private async Task DownloadAsync(DownloadRecord record, JellyfinClient api, CancellationToken ct)
     {
         var part = PathOf(record) + ".part";
@@ -426,7 +461,7 @@ public sealed class DownloadManager : IDisposable
             var streamUrl = record.MediaSourceId is { } msId
                 ? $"Videos/{record.ItemId}/stream?static=true&mediaSourceId={Uri.EscapeDataString(msId)}"
                 : $"Videos/{record.ItemId}/stream?static=true";
-            using var response = await api.GetResponseAsync(streamUrl, offset, ct).ConfigureAwait(false);
+            using var response = await OpenAsync(api, streamUrl, part, offset, ct).ConfigureAwait(false);
             // Le serveur a ignoré la reprise : il renvoie tout depuis le début.
             if (response.StatusCode != System.Net.HttpStatusCode.PartialContent) offset = 0;
             var length = response.Content.Headers.ContentLength;

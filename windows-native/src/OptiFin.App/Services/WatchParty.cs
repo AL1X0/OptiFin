@@ -45,7 +45,7 @@ public static class WatchParty
         var old = _client;
         _client = null;
         _openedPlaylistItem = null;
-        _created = _launching = _launched = false;
+        _creating = _created = _launching = _launched = _stopping = false;
         if (old != null) _ = old.DisposeAsync().AsTask();
         if (api is null)
         {
@@ -84,6 +84,13 @@ public static class WatchParty
                 Notice?.Invoke(L.F("{0} a quitté la soirée", u.UserName));
                 break;
             case ErrorMessage e:
+                // Demande refusée : on ne devient pas hôte à la prochaine soirée rejointe.
+                _creating = _launching = false;
+                if (e.Kind is "NotInGroup" or "GroupDoesNotExist")
+                {
+                    _openedPlaylistItem = null;
+                    _created = _launched = false;
+                }
                 Notice?.Invoke(e.UserMessage);
                 break;
             case StateMessage s:
@@ -172,6 +179,7 @@ public static class WatchParty
     public static async Task JoinAsync(string groupId)
     {
         if (_client is not { } c) return;
+        _creating = false;
         await Safe(() => c.JoinAsync(groupId));
     }
 

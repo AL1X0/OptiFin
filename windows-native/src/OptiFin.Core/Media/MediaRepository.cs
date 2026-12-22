@@ -214,11 +214,12 @@ public sealed class MediaRepository(JellyfinClient api, string userId)
             [new("UserId", userId), new("ParentId", q.ParentId), new("IncludeItemTypes", kinds)], ct);
         var legacy = api.GetAsync("Items/Filters", JellyfinJson.Default.QueryFiltersLegacy,
             [new("UserId", userId), new("ParentId", q.ParentId), new("IncludeItemTypes", kinds)], ct);
-        await Task.WhenAll(filters, legacy);
+        // Genres et années viennent de deux requêtes : l'une peut manquer sans priver de l'autre.
+        await AtLeastOne(filters, legacy);
         return new LibraryFilterOptions(
-            [.. (filters.Result.Genres ?? []).Where(g => g.Id != null && g.Name != null).Select(g => new NamedRef(g.Id!, g.Name!))
+            [.. ((filters.IsCompletedSuccessfully ? filters.Result.Genres : null) ?? []).Where(g => g.Id != null && g.Name != null).Select(g => new NamedRef(g.Id!, g.Name!))
                 .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)],
-            [.. (legacy.Result.Years ?? []).OrderDescending()]);
+            [.. ((legacy.IsCompletedSuccessfully ? legacy.Result.Years : null) ?? []).OrderDescending()]);
     }
 
     public async Task<IReadOnlyList<NamedRef>> GenresAsync(LibraryQuery q, CancellationToken ct = default)
@@ -277,8 +278,34 @@ public sealed class MediaRepository(JellyfinClient api, string userId)
         var series = ByKind("Series");
         var episodes = ByKind("Episode");
         var others = ByKind("BoxSet,Video,MusicVideo");
-        await Task.WhenAll(movies, series, episodes, others, people);
-        return new SearchResults(movies.Result, series.Result, episodes.Result, Map(people.Result.Items), others.Result);
+        await AtLeastOne(movies, series, episodes, others, people);
+        static IReadOnlyList<MediaItem> Of(Task<IReadOnlyList<MediaItem>> t) => t.IsCompletedSuccessfully ? t.Result : [];
+        return new SearchResults(Of(movies), Of(series), Of(episodes),
+            people.IsCompletedSuccessfully ? Map(people.Result.Items) : [], Of(others));
+    }
+
+    /// <summary>
+    /// Attend toutes les requêtes ; l'échec de certaines est toléré, sauf annulation, session expirée
+    /// ou échec de toutes (la première erreur remonte).
+    /// </summary>
+    private static async Task AtLeastOne(params Task[] requests)
+    {
+        try
+        {
+            await Task.WhenAll(requests);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            var errors = requests.Where(t => t.IsFaulted).Select(t => t.Exception!.InnerException!).ToList();
+            var fatal = errors.FirstOrDefault(e => e is not ApiException || e is ApiException { Kind: ApiErrorKind.Unauthorized })
+                ?? (errors.Count == requests.Length ? errors[0] : null);
+            if (fatal != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(fatal);
+            Logging.AppLog.Warn("media", $"Réponse partielle du serveur : {errors[0].Message}");
+        }
     }
 
     // ---------------------------------------------------------------- Actions

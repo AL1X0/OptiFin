@@ -49,7 +49,11 @@ public static partial class AppUpdater
     [GeneratedRegex(@"(\d+\.\d+\.\d+)")]
     private static partial Regex VersionPattern();
 
-    public static async Task<AppUpdate?> CheckAsync()
+    /// <summary>
+    /// Version plus récente, ou null. <paramref name="required"/> : recherche demandée par
+    /// l'utilisateur, un échec réseau lève une exception (« à jour » serait faux).
+    /// </summary>
+    public static async Task<AppUpdate?> CheckAsync(bool required = false)
     {
         try
         {
@@ -84,6 +88,7 @@ public static partial class AppUpdater
         catch (Exception e)
         {
             AppLog.Debug("update", $"Vérification des mises à jour impossible : {e.Message}");
+            if (required) throw;
             return null;
         }
     }

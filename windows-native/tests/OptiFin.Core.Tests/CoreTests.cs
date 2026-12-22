@@ -92,8 +92,42 @@ public class ClientTests
     }
 }
 
+public class PlaybackCutTests
+{
+    private static readonly TimeSpan Film = TimeSpan.FromHours(2);
+
+    [Fact]
+    public void Coupure_ou_vraie_fin()
+    {
+        Assert.True(PlaybackCut.IsCut(TimeSpan.FromHours(1), Film));
+        Assert.False(PlaybackCut.IsCut(Film - TimeSpan.FromSeconds(30), Film));
+        Assert.False(PlaybackCut.IsCut(TimeSpan.FromHours(1), TimeSpan.Zero));
+        Assert.True(PlaybackCut.CanRecover(TimeSpan.FromHours(1), null));
+        Assert.False(PlaybackCut.CanRecover(TimeSpan.FromSeconds(3601), TimeSpan.FromHours(1)));
+        Assert.True(PlaybackCut.CanRecover(TimeSpan.FromSeconds(3700), TimeSpan.FromHours(1)));
+    }
+}
+
 public class AccountStoreTests
 {
+    [Fact]
+    public void Fichier_abime_garde_une_copie()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "optifin-tests-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "accounts.json");
+            File.WriteAllText(path, "{ abîmé");
+            Assert.NotEmpty(new AccountStore(dir).DeviceId());
+            Assert.Equal("{ abîmé", File.ReadAllText(path + ".bak"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void JetonChiffre_etRestaure()
     {
@@ -642,6 +676,8 @@ public sealed class HomeRepositoryTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "optifin-home-" + Guid.NewGuid().ToString("N"));
     private readonly HttpListener _listener = new();
     private readonly string _url;
+    /// <summary>Chemin auquel le serveur de test répond 500.</summary>
+    private volatile string? _broken;
 
     public HomeRepositoryTests()
     {
@@ -690,6 +726,12 @@ public sealed class HomeRepositoryTests : IDisposable
                 try
                 {
                     var path = c.Request.Url!.AbsolutePath;
+                    if (path == _broken)
+                    {
+                        c.Response.StatusCode = 500;
+                        c.Response.Close();
+                        return;
+                    }
                     var json = path switch
                     {
                         "/Users/u1/Views" => """{"Items":[{"Id":"lib1","Name":"Films","CollectionType":"movies"}]}""",
@@ -714,6 +756,28 @@ public sealed class HomeRepositoryTests : IDisposable
                 }
             });
         }
+    }
+
+    [Fact]
+    public async Task Une_partie_en_echec_ne_fait_pas_tomber_le_reste()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var api = new JellyfinClient(new Uri(_url), new ClientIdentity("OptiFin", "Tests", "t", "1.0"), () => "secret");
+        var media = new MediaRepository(api, "u1");
+        _broken = "/Shows/NextUp";
+        var snap = await new HomeRepository(media, "compte", _dir).FetchAsync(ct);
+        Assert.True(snap.Partial);
+        Assert.Empty(snap.NextUp);
+        Assert.Equal("r1", Assert.Single(snap.Resume).Id);
+
+        _broken = "/Persons";
+        var found = await media.SearchAsync("ved", ct);
+        Assert.Empty(found.People);
+        Assert.NotEmpty(found.Movies);
+
+        // Tout en panne : une vraie erreur, pas « aucun résultat ».
+        _listener.Stop();
+        await Assert.ThrowsAsync<ApiException>(() => media.SearchAsync("ved", ct));
     }
 
     [Fact]
