@@ -276,10 +276,12 @@ class _QuickConnectSheetState extends ConsumerState<_QuickConnectSheet> {
       final ticket = await repo.initiateQuickConnect(widget.server);
       if (_cancelled) return;
       setState(() => _ticket = ticket);
-      final session = await repo.awaitQuickConnect(widget.server, ticket);
+      final session = await repo.awaitQuickConnect(widget.server, ticket, cancelled: () => _cancelled);
       if (!_cancelled && mounted) Navigator.of(context).pop(session);
     } on ApiFailure catch (f) {
       if (!_cancelled && mounted) setState(() => _error = f.userMessage);
+    } on QuickConnectCancelled {
+      // Feuille fermée : rien à afficher.
     } on StateError {
       if (!_cancelled && mounted) setState(() => _error = L.t('Le code a expiré. Réessayez.'));
     }

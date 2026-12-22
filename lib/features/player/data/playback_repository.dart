@@ -1,5 +1,6 @@
 import 'package:jellyfin_api/jellyfin_api.dart' hide PlayMethod;
 
+import '../../../core/logging/app_log.dart';
 import '../../../core/network/api_failure.dart';
 import '../domain/playback_plan.dart';
 import '../domain/playback_reporter.dart';
@@ -24,9 +25,12 @@ class PlaybackDeniedFailure extends ApiFailure {
 
 /// Préparation des lectures (PlaybackInfo) et reporting de progression.
 class PlaybackRepository implements PlaybackReportSink {
-  PlaybackRepository(this._api, {required this.userId, required this.baseUrl});
+  PlaybackRepository(this._api, {required this.userId, required this.baseUrl, this.onStopEncoding});
 
   final JellyfinClient _api;
+
+  /// `DELETE /Videos/ActiveEncodings` (absent du client généré).
+  final Future<void> Function(String playSessionId)? onStopEncoding;
   final String userId;
   final Uri baseUrl;
 
@@ -74,6 +78,18 @@ class PlaybackRepository implements PlaybackReportSink {
       requestedSubtitle: subtitleIndex,
       mediaSourceId: mediaSourceId,
     );
+  }
+
+  /// Arrête la conversion d'un flux qu'on ne lit plus (changement de piste, de moteur) ; sinon le
+  /// serveur continue de transcoder jusqu'à son délai d'inactivité.
+  Future<void> stopEncoding(PlaybackPlan plan) async {
+    final session = plan.playSessionId;
+    if (session == null || plan.method == PlayMethod.directPlay) return;
+    try {
+      await onStopEncoding?.call(session);
+    } catch (e) {
+      AppLog.d('player', 'Arrêt de la conversion précédente impossible : $e');
+    }
   }
 
   /// Réponse `PlaybackInfo` brute pour un téléchargement : profil mpv (tout en lecture

@@ -1,4 +1,5 @@
 import '../../../core/logging/app_log.dart';
+import '../../../core/network/api_failure.dart';
 import '../../settings/domain/app_settings.dart';
 import '../domain/device_capabilities.dart';
 import '../domain/engine_selector.dart';
@@ -98,31 +99,39 @@ class PlaybackPreparer {
     EnginePreference? preference,
   }) async {
     final downloaded = probe == null ? await local?.call(itemId) : null;
-    if (downloaded != null) {
-      return _prepareLocal(
-        itemId,
-        downloaded,
-        start: start,
-        explicitTracks: explicitTracks,
-        audioIndex: audioIndex,
-        subtitleIndex: subtitleIndex,
-        preference: preference,
-      );
-    }
+    PreparedPlayback fromFile(LocalMedia media) => _prepareLocal(
+      itemId,
+      media,
+      start: start,
+      explicitTracks: explicitTracks,
+      audioIndex: audioIndex,
+      subtitleIndex: subtitleIndex,
+      preference: preference,
+    );
+    // Une autre version que celle du fichier a été choisie : lue sur le serveur, et le fichier
+    // ne sert que si le serveur est injoignable.
+    final otherVersion = downloaded != null && mediaSourceId != null && !downloaded.isVersion(mediaSourceId);
+    if (downloaded != null && !otherVersion) return fromFile(downloaded);
     // Analyse avec le profil natif quand il existe : si le natif est retenu (cas le plus
     // courant), la réponse sert directement de plan — une seule requête avant la première image.
     final analysisEngine = device.nativeAvailable ? EngineKind.native : EngineKind.mpv;
-    final analysis =
-        probe ??
-        await repository.prepare(
-          itemId: itemId,
-          start: start,
-          mediaSourceId: mediaSourceId,
-          maxStreamingBitrate: maxBitrate,
-          options: analysisEngine == EngineKind.native
-              ? PlaybackRequestOptions(deviceProfile: nativeDeviceProfile(device, maxStreamingBitrate: maxBitrate))
-              : null,
-        );
+    final PlaybackPlan analysis;
+    try {
+      analysis =
+          probe ??
+          await repository.prepare(
+            itemId: itemId,
+            start: start,
+            mediaSourceId: mediaSourceId,
+            maxStreamingBitrate: maxBitrate,
+            options: analysisEngine == EngineKind.native
+                ? PlaybackRequestOptions(deviceProfile: nativeDeviceProfile(device, maxStreamingBitrate: maxBitrate))
+                : null,
+          );
+    } on ApiFailure catch (e) {
+      if (downloaded != null && (e is UnreachableFailure || e is TimeoutFailure)) return fromFile(downloaded);
+      rethrow;
+    }
     final (audio, subtitle) = explicitTracks ? (audioIndex, subtitleIndex) : preferredTracks(analysis, settings);
     final selection = select(analysis, audioIndex: audio, subtitleIndex: subtitle, preference: preference);
     for (final line in selection.trace) {
@@ -201,6 +210,9 @@ class PlaybackPreparer {
   ) {
     PlaybackPlan withTracks(PlaybackPlan p) => p.withTracks(audioIndex: audioIndex, subtitleIndex: () => subtitleIndex);
     if (decision.engine == EngineKind.mpv) {
+      // Sous-titre externe stylé ou image : redemandé avec le profil mpv, dans son format d'origine.
+      final track = probe.subtitleTracks.where((t) => t.index == subtitleIndex).firstOrNull;
+      if (track != null && !hasOriginalSubtitle(track)) return null;
       return decision.delivery == Delivery.directPlay ? withTracks(repository.asDirectPlay(probe)) : null;
     }
     if (probeEngine != EngineKind.native || decision.subtitles == SubtitleRoute.burnIn) return null;

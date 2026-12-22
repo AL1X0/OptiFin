@@ -64,6 +64,23 @@ class MediaRepository {
     }
   }
 
+  /// Résultat ou erreur, pour des demandes groupées dont chacune peut manquer.
+  static Future<(T?, Object?)> _optional<T>(Future<T> Function() call) async {
+    try {
+      return (await call(), null);
+    } catch (e) {
+      return (null, e);
+    }
+  }
+
+  /// Erreur à remonter : session expirée (jamais masquée), ou aucune demande n'a abouti.
+  static void _checkAnswers(List<(Object?, Object?)> answers) {
+    final errors = [for (final a in answers) ?a.$2];
+    for (final e in errors) {
+      if (errors.length == answers.length || ApiFailure.from(e) is UnauthorizedFailure) throw ApiFailure.from(e);
+    }
+  }
+
   static List<MediaItem> _map(List<BaseItemDto>? items) => [
     for (final i in items ?? const <BaseItemDto>[]) MediaMapper.fromDto(i),
   ];
@@ -253,17 +270,24 @@ class MediaRepository {
     return _map(r.items);
   });
 
-  Future<List<MediaItem>> children(String parentId, {int limit = 200}) => _guard(() async {
-    final r = await _api.library.getItems(
-      userId: userId,
-      parentId: parentId,
-      sortBy: const [ItemSortBy.premiereDate, ItemSortBy.sortName],
-      limit: limit,
-      fields: ItemFieldSets.card,
-      enableImageTypes: ItemFieldSets.cardImages,
-      imageTypeLimit: 1,
-    );
-    return _map(r.items);
+  /// Contenu complet d'une collection ou d'une playlist, demandé par pages de [pageSize].
+  Future<List<MediaItem>> children(String parentId, {int pageSize = 200}) => _guard(() async {
+    final all = <BaseItemDto>[];
+    while (true) {
+      final r = await _api.library.getItems(
+        userId: userId,
+        parentId: parentId,
+        sortBy: const [ItemSortBy.premiereDate, ItemSortBy.sortName],
+        startIndex: all.length,
+        limit: pageSize,
+        fields: ItemFieldSets.card,
+        enableImageTypes: ItemFieldSets.cardImages,
+        imageTypeLimit: 1,
+      );
+      final page = r.items ?? const <BaseItemDto>[];
+      all.addAll(page);
+      if (page.length < pageSize || all.length >= (r.totalRecordCount ?? all.length)) return _map(all);
+    }
   });
 
   // ---------------------------------------------------------------- Bibliothèques
@@ -321,14 +345,16 @@ class MediaRepository {
 
   Future<LibraryFilterOptions> filterOptions(LibraryQuery q) => _guard(() async {
     final kinds = q.kinds.isEmpty ? null : [for (final k in q.kinds) ?baseItemKindOf(k)];
+    // Les genres et les années viennent de deux demandes : l'une en échec n'annule pas l'autre.
     final (filters, legacy) = await (
-      _api.filter.getQueryFilters(userId: userId, parentId: q.parentId, includeItemTypes: kinds),
-      _api.filter.getQueryFiltersLegacy(userId: userId, parentId: q.parentId, includeItemTypes: kinds),
+      _optional(() => _api.filter.getQueryFilters(userId: userId, parentId: q.parentId, includeItemTypes: kinds)),
+      _optional(() => _api.filter.getQueryFiltersLegacy(userId: userId, parentId: q.parentId, includeItemTypes: kinds)),
     ).wait;
-    final years = [...?legacy.years]..sort((a, b) => b.compareTo(a));
+    _checkAnswers([filters, legacy]);
+    final years = [...?legacy.$1?.years]..sort((a, b) => b.compareTo(a));
     return LibraryFilterOptions(
       genres: [
-        for (final g in filters.genres ?? const <NameGuidPair>[])
+        for (final g in filters.$1?.genres ?? const <NameGuidPair>[])
           if (g.id != null && g.name != null) NamedRef(id: g.id!, name: g.name!),
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
       years: years,
@@ -363,16 +389,22 @@ class MediaRepository {
       return _map(r.items);
     }
 
-    final results = await [
-      byKind(const [BaseItemKind.movie]),
-      byKind(const [BaseItemKind.series]),
-      byKind(const [BaseItemKind.episode]),
-      people(),
-      byKind(const [BaseItemKind.musicArtist]),
-      byKind(const [BaseItemKind.musicAlbum]),
-      byKind(const [BaseItemKind.audio]),
-      byKind(const [BaseItemKind.boxSet, BaseItemKind.playlist, BaseItemKind.video, BaseItemKind.musicVideo]),
+    // Une catégorie en échec est simplement absente ; toutes en échec : l'erreur remonte.
+    final answers = await [
+      for (final call in <Future<List<MediaItem>> Function()>[
+        () => byKind(const [BaseItemKind.movie]),
+        () => byKind(const [BaseItemKind.series]),
+        () => byKind(const [BaseItemKind.episode]),
+        people,
+        () => byKind(const [BaseItemKind.musicArtist]),
+        () => byKind(const [BaseItemKind.musicAlbum]),
+        () => byKind(const [BaseItemKind.audio]),
+        () => byKind(const [BaseItemKind.boxSet, BaseItemKind.playlist, BaseItemKind.video, BaseItemKind.musicVideo]),
+      ])
+        _optional(call),
     ].wait;
+    _checkAnswers(answers);
+    final results = [for (final a in answers) a.$1 ?? const <MediaItem>[]];
     return SearchResults(
       movies: results[0],
       series: results[1],

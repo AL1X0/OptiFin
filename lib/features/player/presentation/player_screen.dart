@@ -124,6 +124,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     // Mode debug : détail technique + accès direct aux journaux.
                     detail: ref.watch(settingsProvider).debugMode ? state.technicalError : null,
                     onLogs: ref.watch(settingsProvider).debugMode ? () => context.push(Routes.logs) : null,
+                    onRetry: () => unawaited(controller.retry()),
                     onClose: _requestClose,
                   ),
                   // Picture-in-Picture Android : seule la vidéo est visible dans la fenêtre réduite.
@@ -240,11 +241,12 @@ class _Preparing extends StatelessWidget {
 }
 
 class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.message, required this.onClose, this.detail, this.onLogs});
+  const _ErrorView({required this.message, required this.onClose, required this.onRetry, this.detail, this.onLogs});
 
   final String message;
   final String? detail;
   final VoidCallback? onLogs;
+  final VoidCallback onRetry;
   final VoidCallback onClose;
 
   @override
@@ -273,7 +275,9 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: OFSpacing.xl),
             Wrap(
               spacing: OFSpacing.md,
+              runSpacing: OFSpacing.md,
               children: [
+                OFButton(label: L.t('Réessayer'), icon: Icons.refresh_rounded, onPressed: onRetry),
                 if (onLogs != null)
                   OFButton.secondary(label: L.t('Journaux'), icon: Icons.receipt_long_outlined, onPressed: onLogs),
                 OFButton.secondary(label: L.t('Fermer'), onPressed: onClose),
@@ -1390,7 +1394,11 @@ class _ScrubberState extends State<Scrubber> {
   Duration _at(double dx, double width) =>
       Duration(milliseconds: (width <= 0 ? 0 : (dx / width).clamp(0.0, 1.0) * _total).round());
 
+  /// Un glissement a commencé : Flutter annonce aussi une annulation après un simple toucher.
+  bool _dragging = false;
+
   void _start(Duration d) {
+    _dragging = true;
     HapticFeedback.selectionClick();
     _last = d;
     widget.onStart(d);
@@ -1401,7 +1409,10 @@ class _ScrubberState extends State<Scrubber> {
     widget.onChanged(d);
   }
 
-  void _end() => widget.onEnd(_last);
+  void _end() {
+    _dragging = false;
+    widget.onEnd(_last);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1447,7 +1458,7 @@ class _ScrubberState extends State<Scrubber> {
               onHorizontalDragStart: enabled ? (d) => _start(_at(d.localPosition.dx, width)) : null,
               onHorizontalDragUpdate: enabled ? (d) => _update(_at(d.localPosition.dx, width)) : null,
               onHorizontalDragEnd: enabled ? (_) => _end() : null,
-              onHorizontalDragCancel: enabled ? _end : null,
+              onHorizontalDragCancel: enabled ? () => _dragging ? _end() : null : null,
               onTapUp: enabled
                   ? (d) {
                       _start(_at(d.localPosition.dx, width));

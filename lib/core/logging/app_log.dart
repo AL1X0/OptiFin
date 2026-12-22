@@ -169,6 +169,8 @@ class AppLog extends ChangeNotifier {
   static final _patterns = <(RegExp, String)>[
     (RegExp(r'Token="[^"]*"'), 'Token="***"'),
     (RegExp(r'(api_key|ApiKey|apikey|api-key)=([^&\s"]+)', caseSensitive: false), r'$1=***'),
+    // Secret Quick Connect : passe dans l'adresse de la requête et vaut un mot de passe.
+    (RegExp(r'([?&]secret)=([^&\s"]+)', caseSensitive: false), r'$1=***'),
     (RegExp(r'(X-Emby-Token|X-MediaBrowser-Token)["\s:=]+[^\s",}]+', caseSensitive: false), r'$1: ***'),
     (RegExp(r'"(AccessToken|Pw|Password|Secret)"\s*:\s*"[^"]*"', caseSensitive: false), r'"$1":"***"'),
   ];

@@ -13,7 +13,11 @@ abstract class ApiFailure implements Exception {
     if (error is ApiFailure) return error;
     if (error is DioException) {
       final status = error.response?.statusCode;
-      if (status == 401) return const UnauthorizedFailure();
+      if (status == 401) {
+        // Avec un jeton : session révoquée ou expirée, pas un mauvais mot de passe.
+        final sentToken = '${error.requestOptions.headers['Authorization'] ?? ''}'.contains('Token="');
+        return sentToken ? const SessionExpiredFailure() : const UnauthorizedFailure();
+      }
       if (status == 403) return const ForbiddenFailure();
       if (status != null && status >= 500) return ServerFailure(status);
       if (status != null) {
@@ -58,6 +62,12 @@ class UnauthorizedFailure extends ApiFailure {
   const UnauthorizedFailure();
   @override
   String get userMessage => L.t('Identifiant ou mot de passe incorrect.');
+}
+
+class SessionExpiredFailure extends UnauthorizedFailure {
+  const SessionExpiredFailure();
+  @override
+  String get userMessage => L.t('Votre session a expiré. Reconnectez-vous.');
 }
 
 class ForbiddenFailure extends ApiFailure {

@@ -5,14 +5,17 @@ import 'package:optifin_native_player/optifin_native_player.dart' show NativePla
 
 import '../../../core/logging/app_log.dart';
 import '../../../core/media/media_item.dart';
+import '../../../core/media/media_mapper.dart';
 import '../../../core/network/api_failure.dart';
 import '../../details/presentation/details_providers.dart';
+import '../../downloads/data/downloads_repository.dart';
 import '../../downloads/presentation/downloads_providers.dart';
 import '../../home/presentation/home_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../../syncplay/domain/syncplay_models.dart';
 import '../../syncplay/domain/syncplay_sync.dart';
 import '../../syncplay/presentation/watch_party_controller.dart';
+import '../data/offline_progress.dart';
 import '../data/playback_preparer.dart';
 import '../data/playback_repository.dart';
 import '../domain/engine_selector.dart';
@@ -182,6 +185,9 @@ class PlayerController extends Notifier<PlayerUiState> {
   /// au système ; une seule instance 4K sur bien des téléviseurs). Nulle dans les tests.
   static Duration engineSwitchPause = const Duration(milliseconds: 400);
 
+  /// Attente de la fiche du serveur quand le fichier est déjà sur l'appareil.
+  static const localItemPatience = Duration(milliseconds: 1500);
+
   // Créé dans build() : ref n'est plus utilisable pendant la destruction du provider.
   late PlaybackReporter _reporter;
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -206,6 +212,26 @@ class PlayerController extends Notifier<PlayerUiState> {
   Duration _startPosition = Duration.zero;
   final _failures = <String>[];
 
+  /// Démarrages, bascules et changements de piste passent un par un : deux rechargements en
+  /// même temps laissaient un moteur orphelin (son en double, écran noir).
+  Future<void> _queue = Future.value();
+
+  /// Numéro du démarrage en cours : l'échec d'un démarrage déjà remplacé est ignoré.
+  int _launchId = 0;
+
+  /// Moteurs et livraisons qui ont échoué pour cette lecture : jamais repris par un
+  /// changement de piste.
+  final _failedRoutes = <(EngineKind, Delivery)>{};
+
+  /// Dernière position lue ; l'instantané d'un moteur arrêté peut être remis à zéro.
+  Duration _lastPosition = Duration.zero;
+
+  /// Position de la dernière reprise après coupure (null = aucune depuis le démarrage).
+  Duration? _recoveredAt;
+
+  /// Une nouvelle coupure à moins de cette distance de la reprise n'est plus une coupure.
+  static const _recoveryProgress = Duration(seconds: 5);
+
   /// Segments déjà passés automatiquement (une seule fois chacun, même après un retour en arrière).
   final _autoSkipped = <MediaSegment>{};
 
@@ -214,14 +240,16 @@ class PlayerController extends Notifier<PlayerUiState> {
 
   @override
   PlayerUiState build() {
-    _reporter = PlaybackReporter(ref.read(playbackRepositoryProvider));
+    _reporter = PlaybackReporter(
+      OfflineReportSink(ref.read(playbackRepositoryProvider), ref.read(offlineProgressProvider)),
+    );
     final settings = ref.read(settingsProvider);
     ref.onDispose(() {
       _disposing = true;
       unawaited(close());
     });
     _setupParty();
-    Future.microtask(_start);
+    Future.microtask(() => _exclusive(_start));
     _subscriptionsForever.add(
       NativePlayers.pictureInPictureChanges.listen((active) {
         if (!_closed) state = state.copyWith(pictureInPicture: active);
@@ -239,6 +267,30 @@ class PlayerController extends Notifier<PlayerUiState> {
 
   void _mark(String step) => AppLog.i('player', 'Démarrage +${_startClock.elapsedMilliseconds} ms : $step');
 
+  /// Exécute [action] après les rechargements déjà demandés.
+  Future<void> _exclusive(Future<void> Function() action) {
+    final run = _queue.then((_) => _closed ? null : action());
+    _queue = run.catchError((Object _) {});
+    return run;
+  }
+
+  /// « Réessayer » sur l'écran d'erreur : nouveau plan, à la dernière position lue.
+  Future<void> retry() => _exclusive(() async {
+    if (state.phase != PlayerPhase.error) return;
+    AppLog.i('player', 'Nouvel essai demandé');
+    _failures.clear();
+    _failedRoutes.clear();
+    _recoveredAt = null;
+    state = state.copyWith(phase: PlayerPhase.preparing);
+    if (_lastPosition > Duration.zero) _resumeAt = _lastPosition;
+    ref.invalidate(playbackPrefetchProvider((args.itemId, args.mediaSourceId)));
+    if (state.item == null) ref.invalidate(itemProvider(args.itemId));
+    await _start();
+  });
+
+  /// Position de reprise d'un nouvel essai (null = celle demandée à l'ouverture).
+  Duration? _resumeAt;
+
   Future<void> _start() async {
     _startClock.start();
     try {
@@ -248,18 +300,29 @@ class PlayerController extends Notifier<PlayerUiState> {
       final itemFuture = ref.read(itemProvider(args.itemId).future).whenComplete(keepItem.close);
       // Fichier téléchargé : on ignore un plan préchargé plus tôt (flux du serveur) pour lire
       // le fichier local — indispensable hors connexion. Vérifié en parallèle de la fiche.
-      if (await _hasLocalFile()) ref.invalidate(playbackPrefetchProvider((args.itemId, args.mediaSourceId)));
+      final local = await _localFile();
+      if (_closed) return;
+      if (local != null) ref.invalidate(playbackPrefetchProvider((args.itemId, args.mediaSourceId)));
       // Plan et décision préchargés par la fiche si disponibles, sinon calculés maintenant.
       final preparedFuture = ref.read(playbackPrefetchProvider((args.itemId, args.mediaSourceId)).future);
       // Future.wait relance l'erreur d'origine (ApiFailure et son message précis).
-      final results = await Future.wait<Object>([itemFuture, preparedFuture]);
+      final results = await Future.wait<Object>([
+        // Fichier sur l'appareil : la fiche enregistrée suffit si le serveur tarde à répondre.
+        local == null
+            ? itemFuture
+            : itemFuture.timeout(
+                localItemPatience,
+                onTimeout: () => ref.read(offlineProgressProvider).apply(MediaMapper.fromDto(local.item)),
+              ),
+        preparedFuture,
+      ]);
       final item = results[0] as MediaItem;
       final prepared = results[1] as PreparedPlayback;
       if (_closed) return;
       _mark('fiche et plan prêts (${prepared.decision.label})');
       state = state.copyWith(item: item);
       unawaited(_loadExtras(item, prepared.plan.mediaSourceId));
-      await _launch(prepared, start: args.start ?? item.resumePosition);
+      await _launch(prepared, start: _resumeAt ?? args.start ?? item.resumePosition);
     } catch (e, stack) {
       _fail(e, stack);
     }
@@ -268,8 +331,11 @@ class PlayerController extends Notifier<PlayerUiState> {
   /// Démarre (ou redémarre) la lecture d'un plan avec le moteur de sa décision.
   /// Le moteur courant est réutilisé s'il est du bon type.
   Future<void> _launch(PreparedPlayback prepared, {required Duration start}) async {
+    final previous = _prepared?.plan;
+    final launch = ++_launchId;
     _prepared = prepared;
     _startPosition = start;
+    _lastPosition = start;
     final plan = prepared.plan;
     _logPlan(prepared);
     state = state.copyWith(plan: plan, decision: prepared.decision, selection: prepared.selection);
@@ -296,6 +362,8 @@ class PlayerController extends Notifier<PlayerUiState> {
       await engine.setSubtitleStyle(state.subtitleStyle);
       if (state.subtitleDelay != Duration.zero) await engine.setSubtitleDelay(state.subtitleDelay);
       if (state.audioDelay != Duration.zero) await engine.setAudioDelay(state.audioDelay);
+      // Fermé pendant les réglages : close() a déjà libéré ce moteur.
+      if (_closed) return;
       _subscriptions.addAll([engine.snapshots.listen(_onSnapshot), engine.events.listen(_onEvent)]);
     }
     state = state.copyWith(engine: engine, phase: PlayerPhase.playing);
@@ -303,13 +371,19 @@ class PlayerController extends Notifier<PlayerUiState> {
     _starting = true;
     _startupTimer?.cancel();
     _startupTimer = Timer(startupTimeout, () {
-      if (_starting) _onStartupFailure('aucune image après ${startupTimeout.inSeconds} s');
+      _startupFailed(launch, _noImage);
     });
     try {
-      await engine.open(engineMediaFor(prepared, start: start));
+      // Délai aussi sur l'ouverture : un moteur bloqué retiendrait la file des rechargements.
+      await engine.open(engineMediaFor(prepared, start: start)).timeout(startupTimeout);
     } catch (e) {
-      await _onStartupFailure('$e');
+      await _onStartupFailure(launch, e is TimeoutException ? _noImage : '$e');
       return;
+    }
+    if (_closed) return;
+    // Flux remplacé : le serveur peut arrêter tout de suite la conversion du précédent.
+    if (previous != null && previous.playSessionId != plan.playSessionId) {
+      unawaited(ref.read(playbackRepositoryProvider).stopEncoding(previous));
     }
     if (!_reported) {
       _reported = true;
@@ -319,11 +393,13 @@ class PlayerController extends Notifier<PlayerUiState> {
     }
   }
 
-  Future<bool> _hasLocalFile() async {
+  static String get _noImage => 'aucune image après ${startupTimeout.inSeconds} s';
+
+  Future<LocalMedia?> _localFile() async {
     try {
-      return await ref.read(downloadsRepositoryProvider).local(args.itemId) != null;
+      return await ref.read(downloadsRepositoryProvider).local(args.itemId);
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -461,22 +537,31 @@ class PlayerController extends Notifier<PlayerUiState> {
       }
       if (state.notice != null) state = state.copyWith(notice: () => null);
     }
+    if (!_starting && s.status == PlaybackStatus.ready && s.position > Duration.zero) _lastPosition = s.position;
+    // Fin ou erreur : le moteur peut annoncer 0, à ne pas envoyer comme position de reprise.
+    if (s.status == PlaybackStatus.ended || s.status == PlaybackStatus.error) return;
     _reporter.update(position: s.position, paused: !s.playing);
     _trackPosition(s);
   }
 
   /// Échec avant la première image : repli suivant de la chaîne, sinon erreur.
-  Future<void> _onStartupFailure(String message) async {
-    if (_closed || !_starting) return;
+  void _startupFailed(int launch, String message) {
+    if (_starting && launch == _launchId) unawaited(_exclusive(() => _onStartupFailure(launch, message)));
+  }
+
+  /// À appeler dans la file des rechargements (voir [_startupFailed]).
+  Future<void> _onStartupFailure(int launch, String message) async {
+    if (_closed || !_starting || launch != _launchId) return;
     _starting = false;
     _startupTimer?.cancel();
     final prepared = _prepared;
     if (prepared == null) return;
     final attempt = '${prepared.decision.label} : $message';
     _failures.add(attempt);
+    _failedRoutes.add((prepared.decision.engine, prepared.decision.delivery));
     AppLog.w('player', 'Échec au démarrage — $attempt');
     if (!prepared.hasFallback) {
-      unawaited(_reporter.stop(failed: true));
+      unawaited(_stopReport());
       state = state.copyWith(
         phase: PlayerPhase.error,
         error: L.t('Le lecteur n’a pas pu lire ce fichier.'),
@@ -534,6 +619,8 @@ class PlayerController extends Notifier<PlayerUiState> {
 
   void _onEvent(PlaybackEvent event) {
     switch (event) {
+      case PlaybackCompleted() when _isCut():
+        unawaited(_recover('flux terminé à ${_lastPosition.inSeconds} s'));
       case PlaybackCompleted() when _sync != null:
         unawaited(close());
       case PlaybackCompleted():
@@ -541,17 +628,75 @@ class PlayerController extends Notifier<PlayerUiState> {
         unawaited(state.extras.nextEpisode != null && autoNext ? playNext() : close());
       case PlaybackFailed(:final message):
         if (_starting) {
-          unawaited(_onStartupFailure(message));
+          _startupFailed(_launchId, message);
+          return;
+        }
+        if (_canRecover()) {
+          unawaited(_recover(message));
           return;
         }
         AppLog.e('player', 'Le moteur ${_engine?.name} a échoué : $message');
-        unawaited(_reporter.stop(failed: true));
+        unawaited(_stopReport());
         state = state.copyWith(
           phase: PlayerPhase.error,
           error: L.t('Le lecteur n’a pas pu lire ce fichier.'),
           technicalError: '${_engine?.name} : $message',
         );
     }
+  }
+
+  /// Session signalée terminée en échec ; un nouvel essai en ouvrira une autre.
+  Future<void> _stopReport() {
+    _reported = false;
+    return _reporter.stop(failed: true);
+  }
+
+  /// « Fin » annoncée loin de la fin : le réseau ou le serveur a coupé le flux. Sans cela, une
+  /// coupure marquait la lecture terminée et enchaînait l'épisode suivant.
+  bool _isCut() {
+    if (_starting || !_canRecover()) return false;
+    final duration = _engine?.snapshot.duration ?? Duration.zero;
+    if (duration <= Duration.zero) return false;
+    // Durées annoncées un peu trop longues : 2 % de marge, entre 10 s et 1 min.
+    final margin = Duration(milliseconds: (duration.inMilliseconds * 0.02).round().clamp(10000, 60000));
+    return _lastPosition < duration - margin;
+  }
+
+  /// Reprise possible, sauf si la précédente n'a pas avancé (fichier réellement tronqué, panne).
+  bool _canRecover() {
+    final at = _recoveredAt;
+    return at == null || (_lastPosition - at).abs() > _recoveryProgress;
+  }
+
+  /// Lecture coupée en cours de route : on rouvre le même flux là où il s'est arrêté.
+  Future<void> _recover(String why) async {
+    final launch = _launchId;
+    final position = _lastPosition;
+    AppLog.w('player', 'Lecture coupée à ${position.inSeconds} s ($why) : reprise');
+    _recoveredAt = position;
+    state = state.copyWith(notice: () => L.t('Connexion perdue. Reprise de la lecture…'));
+    await _exclusive(() async {
+      final prepared = _prepared;
+      if (prepared == null || launch != _launchId) return;
+      try {
+        final preparer = await _getPreparer();
+        final next = await preparer.planFor(
+          args.itemId,
+          prepared.selection,
+          prepared.attempt,
+          probe: prepared.plan.streamUrl.isScheme('file') ? prepared.plan : null,
+          audioIndex: prepared.audioIndex,
+          subtitleIndex: prepared.subtitleIndex,
+          start: position,
+          mediaSourceId: prepared.plan.mediaSourceId,
+        );
+        if (_closed) return;
+        await _launch(next, start: position);
+      } catch (e, stack) {
+        unawaited(_stopReport());
+        _fail(e, stack);
+      }
+    });
   }
 
   /// Traduit un plan en média pour le moteur (URL, en-têtes, pistes initiales).
@@ -729,29 +874,41 @@ class PlayerController extends Notifier<PlayerUiState> {
   Future<void> selectAudio(MediaTrack track) async {
     final plan = state.plan;
     if (plan == null || track.index == plan.audioIndex) return;
-    await _changeTracks(audio: track.index, subtitle: plan.subtitleIndex);
+    await _changeTracks(audio: () => track.index);
   }
 
   /// [track] null = désactiver les sous-titres.
   Future<void> selectSubtitle(MediaTrack? track) async {
     final plan = state.plan;
     if (plan == null || track?.index == plan.subtitleIndex) return;
-    await _changeTracks(audio: plan.audioIndex, subtitle: track?.index);
+    await _changeTracks(subtitle: () => track?.index);
   }
 
   /// Impose un moteur pour cette lecture (feuille « Audio et sous-titres »).
   Future<void> setEnginePreference(EnginePreference preference) async {
     final plan = state.plan;
     if (plan == null || preference == (state.preference ?? EnginePreference.auto)) return;
+    // Choix explicite : l'utilisateur peut redonner sa chance à un moteur qui a échoué.
+    _failedRoutes.clear();
     state = state.copyWith(preference: () => preference);
-    await _changeTracks(audio: plan.audioIndex, subtitle: plan.subtitleIndex);
+    await _changeTracks();
   }
 
   /// Nouvelles pistes : on relance l'EngineSelector. Même moteur et même mode de
   /// livraison en lecture directe → changement instantané ; sinon, nouveau plan
   /// (et nouveau moteur si besoin) à la position courante, sans que l'utilisateur
   /// ait à comprendre pourquoi (ex. choisir des PGS bascule du natif vers mpv).
-  Future<void> _changeTracks({required int? audio, required int? subtitle}) async {
+  ///
+  /// Une piste non précisée garde sa valeur **au moment où la demande est traitée** : deux
+  /// choix rapprochés s'additionnent au lieu que le second annule le premier.
+  Future<void> _changeTracks({int? Function()? audio, int? Function()? subtitle}) => _exclusive(
+    () => _applyTracks(
+      audio: audio != null ? audio() : state.plan?.audioIndex,
+      subtitle: subtitle != null ? subtitle() : state.plan?.subtitleIndex,
+    ),
+  );
+
+  Future<void> _applyTracks({required int? audio, required int? subtitle}) async {
     final prepared = _prepared;
     final plan = state.plan;
     final e = engine;
@@ -759,21 +916,40 @@ class PlayerController extends Notifier<PlayerUiState> {
     try {
       final preparer = await _getPreparer();
       final selection = preparer.select(plan, audioIndex: audio, subtitleIndex: subtitle, preference: state.preference);
-      final next = selection.primary;
+      if (_closed) return;
+      // Première option de la chaîne qui n'a pas déjà échoué pour cette lecture.
+      final usable = selection.chain.indexWhere((d) => !_failedRoutes.contains((d.engine, d.delivery)));
+      final attempt = usable < 0 ? 0 : usable;
+      final next = selection.chain[attempt];
       final current = prepared.decision;
       final sameRoute = next.engine == current.engine && next.delivery == current.delivery;
       if (sameRoute && plan.canSwitchTracksLocally && await _applyLocally(plan, audio: audio, subtitle: subtitle)) {
         final updated = plan.withTracks(audioIndex: audio, subtitleIndex: () => subtitle);
-        _prepared = PreparedPlayback(plan: updated, selection: selection, audioIndex: audio, subtitleIndex: subtitle);
+        _prepared = PreparedPlayback(
+          plan: updated,
+          selection: selection,
+          attempt: attempt,
+          audioIndex: audio,
+          subtitleIndex: subtitle,
+        );
+        if (_closed) return;
         state = state.copyWith(plan: updated, decision: next, selection: selection);
         _reporter.planChanged(updated);
         return;
       }
-      await _switch(selection, audio: audio, subtitle: subtitle);
+      await _switch(selection, attempt, audio: audio, subtitle: subtitle);
     } on ApiFailure catch (f) {
-      state = state.copyWith(error: f.userMessage);
+      if (!_closed) {
+        state = state.copyWith(notice: () => f.userMessage);
+        _noticeTimer?.cancel();
+        _noticeTimer = Timer(const Duration(seconds: 4), () {
+          if (!_closed) state = state.copyWith(notice: () => null);
+        });
+      }
     }
   }
+
+  Timer? _noticeTimer;
 
   /// Applique un changement de pistes sans recharger. false si impossible localement.
   Future<bool> _applyLocally(PlaybackPlan plan, {required int? audio, required int? subtitle}) async {
@@ -786,6 +962,8 @@ class PlayerController extends Notifier<PlayerUiState> {
       return true;
     }
     final embedded = e.capabilities.embeddedSubtitles;
+    // ASS ou image décrits avec le profil du lecteur natif : mpv a besoin du fichier d'origine.
+    if (embedded && !hasOriginalSubtitle(track)) return false;
     if (track.deliveryUrl != null && (track.isExternal || !embedded)) {
       final base = ref.read(playbackRepositoryProvider).baseUrl;
       await e.addExternalSubtitle(
@@ -803,17 +981,17 @@ class PlayerController extends Notifier<PlayerUiState> {
   }
 
   /// Recharge à la position courante avec une nouvelle décision (et ses replis).
-  Future<void> _switch(EngineSelection selection, {required int? audio, required int? subtitle}) async {
+  Future<void> _switch(EngineSelection selection, int attempt, {required int? audio, required int? subtitle}) async {
     final plan = state.plan!;
-    final position = engine?.snapshot.position ?? _startPosition;
+    final position = _starting ? _startPosition : _lastPosition;
     state = state.copyWith(reloading: true);
     try {
-      AppLog.i('player', 'Rechargement : ${selection.primary.label} (audio $audio, sous-titres $subtitle)');
+      AppLog.i('player', 'Rechargement : ${selection.chain[attempt].label} (audio $audio, sous-titres $subtitle)');
       final preparer = await _getPreparer();
       final next = await preparer.planFor(
         args.itemId,
         selection,
-        0,
+        attempt,
         probe: plan,
         audioIndex: audio,
         subtitleIndex: subtitle,
@@ -858,6 +1036,7 @@ class PlayerController extends Notifier<PlayerUiState> {
     _closed = true;
     _startupTimer?.cancel();
     _syncTimer?.cancel();
+    _noticeTimer?.cancel();
     // L'hôte quitte : la lecture s'arrête chez tous les participants, sauf si la
     // soirée vient de remplacer le lecteur par un autre titre.
     final party = _party;
@@ -892,6 +1071,8 @@ class PlayerController extends Notifier<PlayerUiState> {
       // Après le rapport : l'accueil et la fiche affichent la nouvelle progression.
       ref.invalidate(homeProvider);
       ref.invalidate(itemProvider(args.itemId));
+      // Session de lecture terminée : son plan ne resservira pas.
+      ref.invalidate(playbackPrefetchProvider((args.itemId, args.mediaSourceId)));
     }
     link?.close();
   }

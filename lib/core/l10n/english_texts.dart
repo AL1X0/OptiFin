@@ -97,4 +97,8 @@ const englishTexts = <String, String>{
   'Lancez un film ou un épisode : il démarre chez tout le monde, au même moment.': 'Start a movie or an episode: it begins for everyone at the same time.', 'Connexion au serveur interrompue, reconnexion…': 'Connection to the server lost, reconnecting…', 'PARTICIPANTS ({0})': 'PARTICIPANTS ({0})', 'Quitter la soirée': 'Leave the party',
   'Regardez un film à plusieurs, chacun chez soi : lecture, pause et avance sont synchronisées.': 'Watch a movie together from home: play, pause and seek stay in sync.', 'Nom de la soirée': 'Party name', 'Créer une soirée': 'Create a party', 'Connexion au serveur en cours…': 'Connecting to the server…', 'SOIRÉES EN COURS': 'CURRENT PARTIES',
   'Actualiser': 'Refresh', 'Aucune soirée pour le moment.': 'No parties right now.', 'Rejoindre': 'Join',
+  'Connexion perdue. Reprise de la lecture…': 'Connection lost. Resuming playback…', 'Votre session a expiré. Reconnectez-vous.': 'Your session has expired. Please sign in again.',
+  'Reconnectez-vous pour utiliser le compte de {0}.': 'Sign in again to use {0}’s account.', 'Se déconnecter ?': 'Sign out?',
+  '{0} titre téléchargé sera supprimé de cet appareil.': '{0} downloaded title will be removed from this device.', '{0} titres téléchargés seront supprimés de cet appareil.': '{0} downloaded titles will be removed from this device.',
+  'Lire « {0} »': 'Play “{0}”', 'Bande-annonce': 'Trailer', 'Studio': 'Studio', 'vu': 'watched',
 };

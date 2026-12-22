@@ -53,6 +53,25 @@ void main() {
     });
   });
 
+  group('recherche', () {
+    test('une catégorie en échec : les autres résultats restent', () async {
+      // Sept demandes sur /Items ; /Persons n'a pas de réponse (erreur réseau).
+      final r = repo({'GET http://s/Items': FakeResponse(200, queryResult([dtoJson(id: 'a')], total: 1))});
+      final found = await r.search('x');
+      expect(found.movies.single.id, 'a');
+      expect(found.people, isEmpty);
+    });
+
+    test('tout en échec : l’erreur remonte', () async {
+      await expectLater(repo({}).search('x'), throwsA(isA<UnreachableFailure>()));
+    });
+
+    test('session expirée : le message ne parle pas de mot de passe', () async {
+      final r = repo({'GET http://s/Items': const FakeResponse(401), 'GET http://s/Persons': const FakeResponse(401)});
+      await expectLater(r.search('x'), throwsA(isA<SessionExpiredFailure>()));
+    });
+  });
+
   group('page', () {
     test('traduit la requête en paramètres Jellyfin', () async {
       final r = repo({'GET http://s/Items': FakeResponse(200, queryResult([dtoJson(id: 'a')], total: 1234))});

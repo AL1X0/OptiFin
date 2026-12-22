@@ -88,9 +88,10 @@ final class NativePlayer: NSObject, FlutterStreamHandler, AVPictureInPictureCont
     }
     eventChannel.setStreamHandler(self)
 
-    // Démarrage immédiat : AVPlayer n'attend pas un tampon « confortable » avant la première image
-    // (Jellyfin sert à débit suffisant ; en cas de manque, il se met simplement en pause de chargement).
-    player.automaticallyWaitsToMinimizeStalling = false
+    // Le démarrage reste immédiat (`playImmediately` n'attend pas un tampon « confortable »), mais
+    // après un manque de données AVPlayer recharge puis repart seul. Réglé sur false, il s'arrêtait
+    // et il fallait appuyer sur lecture à chaque ralentissement du réseau.
+    player.automaticallyWaitsToMinimizeStalling = true
     player.appliesMediaSelectionCriteriaAutomatically = false
     // AirPlay : la vidéo part sur l'Apple TV, l'iPhone devient la télécommande.
     player.allowsExternalPlayback = true

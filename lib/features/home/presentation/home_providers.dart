@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers.dart';
+import '../../player/presentation/playback_providers.dart';
 import '../data/home_repository.dart';
 import '../domain/home_data.dart';
 
@@ -12,4 +15,15 @@ final homeRepositoryProvider = Provider<HomeRepository>((ref) {
 
 /// Accueil : cache instantané puis réseau. Gardé en vie tant que la session dure
 /// (retour sur l'onglet sans rechargement).
-final homeProvider = StreamProvider<HomeData>((ref) => ref.watch(homeRepositoryProvider).watch());
+final homeProvider = StreamProvider<HomeData>((ref) {
+  final repository = ref.watch(homeRepositoryProvider);
+  // Titres lus hors connexion : envoyés au serveur, puis « Reprendre » est recalculé.
+  unawaited(
+    Future(() => ref.read(offlineProgressFlushProvider)())
+        .then((sent) {
+          if (sent > 0 && ref.mounted) ref.invalidateSelf();
+        })
+        .catchError((Object _) {}),
+  );
+  return repository.watch();
+});

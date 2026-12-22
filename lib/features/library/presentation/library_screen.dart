@@ -13,6 +13,7 @@ import '../../../core/media/media_item.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/providers.dart';
 import '../../common/presentation/media_cards.dart';
+import '../../details/presentation/details_providers.dart';
 import '../../home/domain/home_data.dart';
 import '../domain/library_pager.dart';
 import '../domain/library_query.dart';
@@ -358,6 +359,7 @@ class _ListRow extends ConsumerWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final parts = MediaFormat.metadataLine(item);
     final meta = parts.join(' · ');
+    final user = ref.watch(userStateProvider(item.id)) ?? item.user;
     return Semantics(
       button: true,
       label: [item.name, meta].where((s) => s.isNotEmpty).join(', '),
@@ -400,8 +402,8 @@ class _ListRow extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (item.user.played) const Icon(Icons.check_circle_rounded, size: 18, color: OFColors.textTertiary),
-              if (item.user.favorite)
+              if (user.played) const Icon(Icons.check_circle_rounded, size: 18, color: OFColors.textTertiary),
+              if (user.favorite)
                 const Padding(
                   padding: EdgeInsets.only(left: OFSpacing.xs),
                   child: Icon(Icons.favorite_rounded, size: 18, color: OFColors.textTertiary),
