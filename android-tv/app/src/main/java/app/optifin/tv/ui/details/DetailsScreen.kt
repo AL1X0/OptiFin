@@ -334,15 +334,20 @@ private fun Header(
                     val label = (if (next.user.positionTicks > 0) L.t("Reprendre") else L.t("Lecture")) + (next.episodeLabel?.let { " $it" } ?: "")
                     TvButton(label, { nav.play(next.id, false) }, Modifier.focusRequester(firstFocus), icon = Icons.Rounded.PlayArrow, primary = true)
                 }
-                else -> Spacer(Modifier.size(0.dp).focusRequester(firstFocus))
             }
-            if (item.kind != MediaKind.Person && item.kind != MediaKind.BoxSet) {
+            // Sans bouton de lecture (série entièrement vue, collection) : le focus va au premier bouton présent.
+            // Avant, il visait un espace vide : rien n'était sélectionné à l'ouverture de la fiche.
+            val hasPlay = item.kind.isPlayableVideo || (item.kind == MediaKind.Series && data.nextUp != null)
+            val hasPlayed = item.kind != MediaKind.Person && item.kind != MediaKind.BoxSet
+            if (hasPlayed) {
                 TvIconButton(if (user.played) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     if (user.played) L.t("Marquer comme non vu") else L.t("Marquer comme vu"), { toggle(played = !user.played) },
+                    if (hasPlay) Modifier else Modifier.focusRequester(firstFocus),
                     tint = if (user.played) OF.Accent else null)
             }
             TvIconButton(if (user.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 if (user.favorite) L.t("Retirer des favoris") else L.t("Ajouter aux favoris"), { toggle(favorite = !user.favorite) },
+                if (hasPlay || hasPlayed) Modifier else Modifier.focusRequester(firstFocus),
                 tint = if (user.favorite) OF.Danger else null)
             val localTrailer = data.localTrailers.firstOrNull()
             val remoteTrailer = item.trailers.firstOrNull()
