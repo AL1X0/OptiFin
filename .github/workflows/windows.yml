@@ -98,8 +98,11 @@ jobs:
       - name: Créer la Release
         run: |
           TAG="windows-$WINDOWS_N"
+          # Texte de la fenêtre de mise à jour : section de cette version dans CHANGELOG.md.
+          NOTES=$(awk -v v="## 1.1.$WINDOWS_N" '$0 == v {on=1; next} /^## / {on=0} on' windows-native/CHANGELOG.md | sed '/./,$!d')
+          [ -n "$NOTES" ] || NOTES=$(git log -1 --pretty=%s)
           gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" \
-            --title "OptiFin Windows 1.1.$WINDOWS_N" --notes "$(git log -1 --pretty=%B)"
+            --title "OptiFin Windows 1.1.$WINDOWS_N" --notes "$NOTES"
           gh release edit "$TAG" --draft=false --latest
       - name: Ne garder que les 5 dernières versions PC
         run: |
