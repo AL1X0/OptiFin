@@ -92,7 +92,16 @@ class TvUiTest {
             node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("Marquer comme") } == true
         })
 
-    private fun exists(text: String) = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /**
+     * Contenu de la fiche sous les boutons : distribution, onglets de saisons (nommés par le serveur) ou suite.
+     * Un album n'a rien à lire sur TV : son titre et sa ligne d'informations suffisent. La première rangée du
+     * serveur de démonstration change selon les ajouts (film, série ou album).
+     */
+    private fun detailed(): Boolean {
+        val all = texts(focusedOnly = false)
+        val sections = listOf("Distribution", "Titres similaires", "Informations techniques", "Saison", "Season", "Special", "Spécia")
+        return if (all.any(::isPlayLabel)) all.any { t -> sections.any(t::startsWith) } else all.count { it.length > 1 } >= 2
+    }
 
     private fun capture(name: String) {
         compose.waitForIdle()
@@ -146,10 +155,10 @@ class TvUiTest {
         assertTrue("▶ depuis le menu revient au contenu", onPlayButton())
         press(Key.DirectionDown)
         press(Key.DirectionCenter)
-        waitFor { onDetailsButton() && (exists("Distribution") || exists("Saisons") || exists("Épisodes")) }
+        waitFor { onDetailsButton() && detailed() }
         capture("06-fiche")
         assertTrue("OK sur une carte ouvre sa fiche, focus sur la lecture ; à l'écran : ${texts(focusedOnly = false)}", onDetailsButton())
-        assertTrue("la fiche détaille le titre ; à l'écran : ${texts(focusedOnly = false)}", exists("Distribution") || exists("Saisons") || exists("Épisodes"))
+        assertTrue("la fiche détaille le titre ; à l'écran : ${texts(focusedOnly = false)}", detailed())
         press(Key.DirectionDown, 2)
         capture("07-fiche-bas")
         press(Key.DirectionUp, 3)
