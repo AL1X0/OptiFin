@@ -10,7 +10,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -77,7 +79,29 @@ class TvUiTest {
     /** Le carrousel est tiré au sort : « Regarder » pour une série, « Lecture » pour un film. */
     private fun onPlayButton() = focused("Regarder") || focused("Lecture")
 
-    private fun exists(text: String) = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /** Bouton de lecture d'une fiche : « Lecture », ou « Lecture S1 · É1 » pour une série. */
+    private fun isPlayLabel(text: String) = listOf("Reprendre", "Regarder", "Lecture").any { text == it || text.startsWith("$it ") }
+
+    private fun texts(focusedOnly: Boolean) = compose
+        .onAllNodes(if (focusedOnly) isFocused() else SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+        .fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+
+    /** Focus de la fiche : la lecture, ou « vu » quand il n'y a rien à lire (série sans épisode suivant). */
+    private fun onDetailsButton() = texts(focusedOnly = true).any(::isPlayLabel) ||
+        (texts(focusedOnly = false).none(::isPlayLabel) && compose.onAllNodes(isFocused()).fetchSemanticsNodes().any { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("Marquer comme") } == true
+        })
+
+    /**
+     * Contenu de la fiche sous les boutons : distribution, onglets de saisons (nommés par le serveur) ou suite.
+     * Un album n'a rien à lire sur TV : son titre et sa ligne d'informations suffisent. La première rangée du
+     * serveur de démonstration change selon les ajouts (film, série ou album).
+     */
+    private fun detailed(): Boolean {
+        val all = texts(focusedOnly = false)
+        val sections = listOf("Distribution", "Titres similaires", "Informations techniques", "Saison", "Season", "Special", "Spécia")
+        return if (all.any(::isPlayLabel)) all.any { t -> sections.any(t::startsWith) } else all.count { it.length > 1 } >= 2
+    }
 
     private fun capture(name: String) {
         compose.waitForIdle()
@@ -131,15 +155,16 @@ class TvUiTest {
         assertTrue("▶ depuis le menu revient au contenu", onPlayButton())
         press(Key.DirectionDown)
         press(Key.DirectionCenter)
-        waitFor { (focused("Reprendre") || focused("Regarder") || focused("Lecture")) && (exists("Distribution") || exists("Saisons") || exists("Épisodes")) }
+        waitFor { onDetailsButton() && detailed() }
         capture("06-fiche")
-        assertTrue("OK sur une carte ouvre sa fiche, focus sur la lecture", focused("Reprendre") || focused("Regarder") || focused("Lecture"))
-        assertTrue("la fiche détaille le titre", exists("Distribution") || exists("Saisons") || exists("Épisodes"))
+        assertTrue("OK sur une carte ouvre sa fiche, focus sur la lecture ; à l'écran : ${texts(focusedOnly = false)}", onDetailsButton())
+        assertTrue("la fiche détaille le titre ; à l'écran : ${texts(focusedOnly = false)}", detailed())
         press(Key.DirectionDown, 2)
         capture("07-fiche-bas")
         press(Key.DirectionUp, 3)
         capture("08-fiche-haut")
-        assertTrue("▲ ramène en haut de la fiche", exists("Reprendre") || exists("Regarder") || exists("Lecture"))
+        assertTrue("▲ ramène en haut de la fiche", texts(focusedOnly = false).any(::isPlayLabel) ||
+            compose.onAllNodes(hasContentDescription("Marquer comme", substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Composable
