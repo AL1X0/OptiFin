@@ -4,8 +4,46 @@ import OpenGL
 
 /// Fenêtre unique d'OptiFin : barre de titre noire, taille et position retenues, plein écran
 /// demandé par le lecteur (canal `optifin/window`).
-class MainFlutterWindow: NSWindow {
+class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var channel: FlutterMethodChannel?
+
+  /// macOS ignore les demandes faites pendant l'animation du plein écran : l'état voulu est retenu,
+  /// puis appliqué à la fin de l'animation.
+  private var wantsFullScreen = false
+  private var changingFullScreen = false
+
+  private func applyFullScreen() {
+    if !changingFullScreen, wantsFullScreen != styleMask.contains(.fullScreen) { toggleFullScreen(nil) }
+  }
+
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    wantsFullScreen = true
+    changingFullScreen = true
+  }
+
+  func windowWillExitFullScreen(_ notification: Notification) {
+    wantsFullScreen = false
+    changingFullScreen = true
+  }
+
+  func windowDidEnterFullScreen(_ notification: Notification) { fullScreenChanged() }
+
+  func windowDidExitFullScreen(_ notification: Notification) { fullScreenChanged() }
+
+  private func fullScreenChanged() {
+    changingFullScreen = false
+    DispatchQueue.main.async { [weak self] in self?.applyFullScreen() }
+  }
+
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+    wantsFullScreen = false
+    changingFullScreen = false
+  }
+
+  func windowDidFailToExitFullScreen(_ window: NSWindow) {
+    wantsFullScreen = true
+    changingFullScreen = false
+  }
 
   /// Mêmes exigences que media_kit_video (`OpenGLHelpers.createPixelFormat`), qui plante si elles ne
   /// sont pas remplies : Mac virtuel, carte graphique absente.
@@ -32,6 +70,7 @@ class MainFlutterWindow: NSWindow {
     flutterViewController.backgroundColor = .black
     contentViewController = flutterViewController
 
+    delegate = self
     title = "OptiFin"
     titleVisibility = .hidden
     titlebarAppearsTransparent = true
@@ -50,12 +89,12 @@ class MainFlutterWindow: NSWindow {
       name: "optifin/window", binaryMessenger: flutterViewController.engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { return result(false) }
-      let active = self.styleMask.contains(.fullScreen)
       switch call.method {
       case "isFullScreen":
-        result(active)
+        result(self.wantsFullScreen)
       case "setFullScreen":
-        if let wanted = call.arguments as? Bool, wanted != active { self.toggleFullScreen(nil) }
+        self.wantsFullScreen = call.arguments as? Bool ?? false
+        self.applyFullScreen()
         result(nil)
       case "acceleratedVideo":
         result(MainFlutterWindow.acceleratedVideo)

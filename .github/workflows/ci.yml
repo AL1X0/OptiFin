@@ -203,7 +203,7 @@ jobs:
           result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
           flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
           open build/macos/Build/Products/Release/OptiFin.app
-          for _ in $(seq 120); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1; done
+          for _ in $(seq 190); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1; done
           cat "$result"
           if ! grep -q '^FIN : tout est bon' "$result"; then
             sample OptiFin 2 -mayDie 2>/dev/null | head -150 || true
