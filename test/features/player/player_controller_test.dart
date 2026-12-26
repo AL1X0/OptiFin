@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:optifin/core/design_system/design_system.dart';
@@ -40,6 +42,14 @@ const movie = MediaItem(
   kind: MediaKind.movie,
   user: UserState(positionTicks: 6000000000), // 10 min
 );
+
+class _MacEngine extends FakeEngine implements VolumeHost {
+  @override
+  double volume = 1;
+
+  @override
+  Future<void> setVolume(double v) async => volume = v;
+}
 
 void main() {
   late FakeEngine engine;
@@ -340,7 +350,6 @@ void main() {
     await tester.pump(const Duration(minutes: 3));
   });
 
-
   group('Phase 5 : segments, épisode suivant, décalages, sous-titres', () {
     const intro = MediaSegment(type: SegmentType.intro, start: Duration(minutes: 1), end: Duration(minutes: 2));
     const outro = MediaSegment(
@@ -438,6 +447,84 @@ void main() {
       expect(engine.opened, hasLength(1));
     });
   });
+
+  testWidgets('Mac : clavier, souris, volume et plein écran', (tester) async {
+    final window = <String>[];
+    var full = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('optifin/window'), (call) async {
+      if (call.method == 'isFullScreen') return full;
+      full = call.arguments as bool;
+      window.add('$full');
+      return null;
+    });
+    final mac = _MacEngine();
+    container = build();
+    engine = mac;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: OFTheme.dark(),
+          home: const PlayerScreen(args: PlayerArgs('m')),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    Future<void> key(LogicalKeyboardKey k) async {
+      await tester.sendKeyEvent(k);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await key(LogicalKeyboardKey.space);
+    expect(mac.commands.last, 'pause');
+    await key(LogicalKeyboardKey.keyK);
+    expect(mac.commands.last, 'play');
+    await key(LogicalKeyboardKey.arrowRight);
+    expect(mac.commands.last, 'seek:610');
+    await key(LogicalKeyboardKey.arrowDown);
+    expect(mac.volume, closeTo(0.95, 0.001));
+    await key(LogicalKeyboardKey.keyM);
+    expect(mac.volume, 0);
+    expect(find.bySemanticsLabel('Rétablir le son'), findsOneWidget);
+    await key(LogicalKeyboardKey.keyM);
+    expect(mac.volume, closeTo(0.95, 0.001));
+    await key(LogicalKeyboardKey.keyF);
+    expect(window, ['true']);
+    await key(LogicalKeyboardKey.escape);
+    expect(window, ['true', 'false'], reason: 'Échap quitte d’abord le plein écran');
+
+    // Sans mouvement, contrôles et curseur disparaissent ; la souris les ramène.
+    MouseCursor cursor() => tester
+        .widgetList<MouseRegion>(find.byType(MouseRegion))
+        .map((r) => r.cursor)
+        .firstWhere((c) => c == SystemMouseCursors.none, orElse: () => MouseCursor.defer);
+    await tester.pump(const Duration(seconds: 5));
+    expect(cursor(), SystemMouseCursors.none);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(40, 300));
+    await mouse.moveTo(const Offset(60, 320));
+    await tester.pump();
+    expect(cursor(), MouseCursor.defer);
+
+    // Clic sur la vidéo : pause ; double-clic : plein écran, sans pause.
+    await mouse.removePointer();
+    await tester.tapAt(const Offset(100, 300), kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(mac.commands.last, 'pause');
+    final before = mac.commands.length;
+    await tester.tapAt(const Offset(100, 300), kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(const Offset(100, 300), kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(window.last, 'true');
+    expect(mac.commands.length, before);
+    await tester.pumpWidget(const SizedBox());
+    container.dispose();
+    await tester.pump(const Duration(seconds: 5));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('écran : « Passer l’intro », verrouillage, carte épisode suivant', (tester) async {
     container = build();

@@ -55,6 +55,7 @@ abstract final class OFTheme {
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.iOS: OFCupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: OFCupertinoPageTransitionsBuilder(),
           TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
         },
       ),

@@ -39,7 +39,7 @@ bash tools/check-player/check-player.sh out/x64/OptiFin.exe
 DIST=$(mktemp -d)
 cp out/installer/OptiFin-windows-setup.exe "$DIST/"
 MOBILE=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^build-' | sort -t- -k2 -n -r | head -1 || true)
-[ -n "$MOBILE" ] && gh release download "$MOBILE" --dir "$DIST" --pattern 'OptiFin.ipa' --pattern 'OptiFin-android-*.apk' --pattern 'source.json' || true
+[ -n "$MOBILE" ] && gh release download "$MOBILE" --dir "$DIST" --pattern 'OptiFin.ipa' --pattern 'OptiFin-android-*.apk' --pattern 'OptiFin-macos.dmg' --pattern 'source.json' || true
 TV=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^tv-' | sort -t- -k2 -n -r | head -1 || true)
 [ -n "$TV" ] && gh release download "$TV" --dir "$DIST" --pattern 'OptiFin-androidtv.apk' || true
 

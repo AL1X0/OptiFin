@@ -28,10 +28,10 @@ class CorruptedUpdateFailure extends ApiFailure {
   String get userMessage => L.t('Le téléchargement est incomplet ou abîmé. Réessayez.');
 }
 
-/// Mise à jour de l'app mobile depuis les releases GitHub du projet.
+/// Mise à jour de l'app mobile et Mac depuis les releases GitHub du projet.
 ///
 /// Les releases `windows-N` et `tv-N` reprennent aussi les fichiers mobiles : seules les
-/// `build-N` donnent le vrai numéro de version (1.0.N) de l'APK et de l'IPA.
+/// `build-N` donnent le vrai numéro de version (1.0.N) de l'APK, de l'IPA et de l'appli Mac.
 class AppUpdater {
   AppUpdater(this._dio);
 
@@ -40,9 +40,12 @@ class AppUpdater {
 
   final Dio _dio;
 
-  /// Fichier à chercher : IPA sur iPhone et iPad, APK de l'architecture sur Android.
-  static List<String> assetNames({required bool ios, required List<String> abis}) =>
-      ios ? const ['OptiFin.ipa'] : [for (final abi in abis) 'OptiFin-android-$abi.apk'];
+  /// Fichier à chercher : image disque sur Mac, IPA sur iPhone et iPad, APK de l'architecture sur Android.
+  static List<String> assetNames({required bool ios, bool mac = false, required List<String> abis}) => mac
+      ? const ['OptiFin-macos.dmg']
+      : ios
+      ? const ['OptiFin.ipa']
+      : [for (final abi in abis) 'OptiFin-android-$abi.apk'];
 
   /// Mise à jour disponible, ou null si l'app est à jour. Lève une [ApiFailure] si GitHub est
   /// injoignable : « à jour » ne doit jamais vouloir dire « je n'ai pas pu vérifier ».
@@ -94,7 +97,7 @@ class AppUpdater {
     return 0;
   }
 
-  /// Télécharge l'APK dans [directory]`/updates` et vérifie son empreinte.
+  /// Télécharge le fichier dans [directory]`/updates` et vérifie son empreinte.
   Future<File> download(
     AppUpdate update, {
     required Directory directory,
@@ -102,7 +105,7 @@ class AppUpdater {
     CancelToken? cancel,
   }) async {
     final folder = Directory('${directory.path}/updates');
-    final file = File('${folder.path}/OptiFin-${update.version}.apk');
+    final file = File('${folder.path}/OptiFin-${update.version}.${update.url.path.split('.').last}');
     try {
       // Une seule mise à jour à la fois : les anciennes ne s'accumulent pas dans le cache.
       if (folder.existsSync()) await folder.delete(recursive: true);

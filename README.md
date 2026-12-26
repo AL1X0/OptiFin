@@ -33,6 +33,7 @@ Client [Jellyfin](https://jellyfin.org) pour iPhone, iPad, Android, Android TV e
 - **iPhone, iPad et Android**, mode sombre soigné, Picture-in-Picture, AirPlay.
 - **Android TV** : appli native dédiée (Kotlin, Compose for TV), pensée pour la télécommande, lecteurs Media3 + FFmpeg et mpv.
 - **Windows** : appli native (C# / WinUI 3, compilée en NativeAOT), lecteur mpv avec HDR, souris et clavier, mises à jour automatiques.
+- **Mac** : la même appli que sur mobile, adaptée à la souris et au clavier, lecteur mpv, mises à jour intégrées.
 
 ## Installer
 
@@ -45,6 +46,8 @@ https://raw.githubusercontent.com/AL1X0/OptiFin/sidestore/source.json
 **Android (téléphones et tablettes)** : `OptiFin-android-arm64-v8a.apk` (ou `armeabi-v7a` pour les appareils plus anciens) dans la [dernière Release](https://github.com/AL1X0/OptiFin/releases/latest).
 
 **Android TV / Google TV** : `OptiFin-androidtv.apk` dans la [dernière Release](https://github.com/AL1X0/OptiFin/releases/latest) — appli native dédiée à la télécommande (Kotlin, Compose for TV, lecteurs Media3 et mpv), qui se met ensuite à jour toute seule. Si l'ancienne appli OptiFin (version Flutter) est installée sur la TV, désinstallez-la une fois avant : la signature a changé.
+
+**Mac (macOS 12 ou plus récent, Apple Silicon et Intel)** : ouvrez `OptiFin-macos.dmg` de la [dernière Release](https://github.com/AL1X0/OptiFin/releases/latest) et glissez OptiFin dans Applications. L'appli n'est pas signée par un compte développeur Apple : au premier lancement, macOS la bloque ; allez dans Réglages Système › Confidentialité et sécurité, puis « Ouvrir quand même ». Ensuite, Paramètres › Rechercher une mise à jour installe les nouvelles versions.
 
 **Windows 10 / 11** : `OptiFin-windows-setup.exe` dans la [dernière Release](https://github.com/AL1X0/OptiFin/releases/latest) (installation sans droits administrateur) ; l'appli se met ensuite à jour toute seule.
 

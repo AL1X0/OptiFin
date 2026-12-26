@@ -13,6 +13,8 @@ class SecureTokenVault implements TokenVault {
           storage ??
           const FlutterSecureStorage(
             iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+            // Le trousseau « protection des données » exige un compte développeur Apple : trousseau de session.
+            mOptions: MacOsOptions(usesDataProtectionKeychain: false),
           );
 
   final FlutterSecureStorage _storage;

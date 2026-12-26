@@ -196,6 +196,8 @@ class _PlayerSettingsMenuState extends ConsumerState<PlayerSettingsMenu> {
             onTap: () => _open(PlayerMenuPage.engine),
           ),
           const _MenuDivider(),
+          // Mac : aucun toucher involontaire à bloquer.
+          if (!OFDevice.desktop)
           _MenuRow(
             icon: Icons.lock_outline_rounded,
             label: L.t('Verrouiller l’écran'),

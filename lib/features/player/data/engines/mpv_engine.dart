@@ -14,7 +14,7 @@ import '../../domain/playback_engine.dart';
 ///
 /// libmpv n'est chargé qu'à la première création d'un [MpvEngine] (jamais au
 /// démarrage de l'app) : voir [MpvEngine.create].
-class MpvEngine implements PlaybackEngine {
+class MpvEngine implements PlaybackEngine, VolumeHost {
   MpvEngine._(this._player, this._video) {
     _subscriptions.addAll([
       _player.stream.playing.listen((v) => _emit(_snapshot.copyWith(playing: v))),
@@ -271,6 +271,12 @@ class MpvEngine implements PlaybackEngine {
     if (!Platform.isAndroid) return false;
     return NativePlayers.enterPictureInPicture(width: _player.state.width ?? 16, height: _player.state.height ?? 9);
   }
+
+  @override
+  double get volume => _player.state.volume / 100;
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume.clamp(0.0, 1.0) * 100);
 
   @override
   Future<void> setSubtitleDelay(Duration delay) => _set('sub-delay', (delay.inMilliseconds / 1000).toStringAsFixed(3));
