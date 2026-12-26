@@ -7,43 +7,26 @@ import OpenGL
 class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var channel: FlutterMethodChannel?
 
-  /// macOS ignore les demandes faites pendant l'animation du plein écran : l'état voulu est retenu,
-  /// puis appliqué à la fin de l'animation.
-  private var wantsFullScreen = false
-  private var changingFullScreen = false
+  private lazy var fullScreen = FullScreenState(
+    isActive: { [unowned self] in styleMask.contains(.fullScreen) },
+    toggle: { [unowned self] in toggleFullScreen(nil) })
 
-  private func applyFullScreen() {
-    if !changingFullScreen, wantsFullScreen != styleMask.contains(.fullScreen) { toggleFullScreen(nil) }
-  }
+  func windowWillEnterFullScreen(_ notification: Notification) { fullScreen.willChange(to: true) }
 
-  func windowWillEnterFullScreen(_ notification: Notification) {
-    wantsFullScreen = true
-    changingFullScreen = true
-  }
-
-  func windowWillExitFullScreen(_ notification: Notification) {
-    wantsFullScreen = false
-    changingFullScreen = true
-  }
+  func windowWillExitFullScreen(_ notification: Notification) { fullScreen.willChange(to: false) }
 
   func windowDidEnterFullScreen(_ notification: Notification) { fullScreenChanged() }
 
   func windowDidExitFullScreen(_ notification: Notification) { fullScreenChanged() }
 
   private func fullScreenChanged() {
-    changingFullScreen = false
-    DispatchQueue.main.async { [weak self] in self?.applyFullScreen() }
+    fullScreen.didChange()
+    DispatchQueue.main.async { [weak self] in self?.fullScreen.apply() }
   }
 
-  func windowDidFailToEnterFullScreen(_ window: NSWindow) {
-    wantsFullScreen = false
-    changingFullScreen = false
-  }
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) { fullScreen.failed() }
 
-  func windowDidFailToExitFullScreen(_ window: NSWindow) {
-    wantsFullScreen = true
-    changingFullScreen = false
-  }
+  func windowDidFailToExitFullScreen(_ window: NSWindow) { fullScreen.failed() }
 
   /// Mêmes exigences que media_kit_video (`OpenGLHelpers.createPixelFormat`), qui plante si elles ne
   /// sont pas remplies : Mac virtuel, carte graphique absente.
@@ -91,10 +74,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       guard let self else { return result(false) }
       switch call.method {
       case "isFullScreen":
-        result(self.wantsFullScreen)
+        result(self.fullScreen.wanted)
       case "setFullScreen":
-        self.wantsFullScreen = call.arguments as? Bool ?? false
-        self.applyFullScreen()
+        self.fullScreen.request(call.arguments as? Bool ?? false)
         result(nil)
       case "acceleratedVideo":
         result(MainFlutterWindow.acceleratedVideo)

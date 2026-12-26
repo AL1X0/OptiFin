@@ -200,6 +200,8 @@ jobs:
       - name: Lecture, plein écran et comptes sur un vrai Mac
         timeout-minutes: 20
         run: |
+          swiftc macos/Runner/FullScreenState.swift tool/mac_check/fullscreen_test.swift -o "$RUNNER_TEMP/plein-ecran"
+          "$RUNNER_TEMP/plein-ecran"
           result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
           flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
           open build/macos/Build/Products/Release/OptiFin.app

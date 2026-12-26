@@ -2,18 +2,15 @@ name: Diagnostic Mac (temporaire)
 on:
   push:
     branches: ['claude/hopeful-curie-9c79k3']
-    paths: ['tool/mac_check/fullscreen.swift', '.github/workflows/mac-diag.yml']
+    paths: ['tool/mac_check/fullscreen_test.swift', '.github/workflows/mac-diag.yml']
 jobs:
   diag:
     runs-on: macos-26-intel
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: |
-          swiftc -O tool/mac_check/fullscreen.swift -o /tmp/fs
-          app=/tmp/Diag.app; mkdir -p $app/Contents/MacOS; cp /tmp/fs $app/Contents/MacOS/Diag
-          /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string test.diag' -c 'Add :CFBundleExecutable string Diag' -c 'Add :CFBundlePackageType string APPL' $app/Contents/Info.plist
-          for v in "simple" "styled" "styled activate" "styled early"; do
-            echo "=== $v"; rm -f /tmp/o; open -W --stdout /tmp/o --stderr /tmp/o $app --args $v; cat /tmp/o
-          done
-          echo "=== devant"; lsappinfo front; lsappinfo list | grep -E '^ *[0-9]+\)' | head -30
+          echo "=== simple"
+          swiftc macos/Runner/FullScreenState.swift tool/mac_check/fullscreen_test.swift -o /tmp/t && /tmp/t
+          plutil -lint macos/Runner.xcodeproj/project.pbxproj
+          xcodebuild -project macos/Runner.xcodeproj -list | head -12
