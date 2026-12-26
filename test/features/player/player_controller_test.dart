@@ -522,8 +522,9 @@ void main() {
     expect(window.last, 'true');
     expect(mac.commands.length, before);
     await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 3));
     container.dispose();
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(minutes: 3));
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('écran : « Passer l’intro », verrouillage, carte épisode suivant', (tester) async {
