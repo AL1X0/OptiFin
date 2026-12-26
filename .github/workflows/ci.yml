@@ -205,6 +205,8 @@ jobs:
           open build/macos/Build/Products/Release/OptiFin.app
           for _ in $(seq 190); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1; done
           cat "$result"
+          # Repris en annotation : lisible même si GitHub perd le journal de la tâche.
+          echo "::notice title=Contrôle Mac::$(sed 's/%/%25/g' "$result" | awk '{printf "%s%%0A", $0}')"
           if ! grep -q '^FIN : tout est bon' "$result"; then
             sample OptiFin 2 -mayDie 2>/dev/null | head -150 || true
             sleep 10
