@@ -190,13 +190,25 @@ jobs:
           for _ in $(seq 60); do grep -q 'Première image' "$log" 2>/dev/null && break; sleep 1; done
           cat "$log"
           grep -q 'Première image' "$log"
-          ! grep -q 'Erreur non interceptée' "$log"
+          # Pas « ! grep » : bash n'arrête pas le script sur une commande inversée.
+          if grep -q 'Erreur non interceptée' "$log"; then exit 1; fi
           pgrep -x OptiFin
           pkill -x OptiFin
       - name: Mise à jour par-dessus l'appli installée
         run: OPTIFIN_DMG="$PWD/build/dmg/OptiFin-macos.dmg" flutter test test/features/settings/mac_update_installer_test.dart
+      # Même appli, compilée avec un programme de contrôle à la place de l'interface (l'image disque est déjà faite).
       - name: Lecture, plein écran et comptes sur un vrai Mac
-        run: flutter test integration_test/mac_test.dart -d macos --dart-define=REPO="$PWD"
+        timeout-minutes: 20
+        run: |
+          result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
+          flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
+          open build/macos/Build/Products/Release/OptiFin.app
+          for _ in $(seq 120); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1; done
+          cat "$result"
+          if ! grep -q '^FIN : tout est bon' "$result"; then
+            sample OptiFin 2 -mayDie 2>/dev/null | head -150 || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: optifin-macos
