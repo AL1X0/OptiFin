@@ -47,6 +47,7 @@ Future<void> _accounts() async {
 }
 
 Future<void> _playback() async {
+  _log('  carte graphique utilisable : ${await DesktopWindow.acceleratedVideo()}');
   final engine = await MpvEngine.create(verbose: true);
   runApp(MaterialApp(home: engine.buildView()));
   await engine.open(EngineMedia(url: Uri.file(const String.fromEnvironment('VIDEO'))));

@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:optifin_native_player/optifin_native_player.dart' show NativePlayers;
 
 import '../../../../core/logging/app_log.dart';
+import '../../../../core/platform/desktop_window.dart';
 import '../../domain/playback_engine.dart';
 
 /// Moteur libmpv (via media_kit) : lit quasiment tout (MKV, HEVC, AV1, DTS,
@@ -83,7 +84,8 @@ class MpvEngine implements PlaybackEngine, VolumeHost {
       _initialized = true;
     }
     const hwdec = 'auto-safe';
-    AppLog.i('mpv', 'Création du moteur (libmpv, décodage matériel $hwdec)');
+    final gpu = !Platform.isMacOS || await DesktopWindow.acceleratedVideo();
+    AppLog.i('mpv', 'Création du moteur (libmpv, décodage matériel $hwdec${gpu ? '' : ', image sans carte graphique'})');
     final player = Player(
       configuration: PlayerConfiguration(
         title: 'OptiFin',
@@ -97,7 +99,7 @@ class MpvEngine implements PlaybackEngine, VolumeHost {
     );
     final video = VideoController(
       player,
-      configuration: const VideoControllerConfiguration(enableHardwareAcceleration: true, hwdec: hwdec),
+      configuration: VideoControllerConfiguration(enableHardwareAcceleration: gpu, hwdec: hwdec),
     );
     final engine = MpvEngine._(player, video);
     await engine._configure();

@@ -18,6 +18,15 @@ abstract final class DesktopWindow {
     }
   }
 
+  /// Faux sur un Mac sans carte graphique utilisable (Mac virtuel) : image rendue par le processeur.
+  static Future<bool> acceleratedVideo() async {
+    try {
+      return await _channel.invokeMethod<bool>('acceleratedVideo') ?? true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
   static Future<void> _set(bool on) async {
     try {
       await _channel.invokeMethod<void>('setFullScreen', on);

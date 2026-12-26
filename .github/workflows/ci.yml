@@ -207,6 +207,8 @@ jobs:
           cat "$result"
           if ! grep -q '^FIN : tout est bon' "$result"; then
             sample OptiFin 2 -mayDie 2>/dev/null | head -150 || true
+            sleep 10
+            python3 .github/scripts/macos_crash.py
             exit 1
           fi
       - uses: actions/upload-artifact@v4
