@@ -21,7 +21,7 @@ Future<void> startDownload(
 }) async {
   unawaited(HapticFeedback.lightImpact());
   final repo = ref.read(downloadsRepositoryProvider);
-  final wifiOnly = ref.read(settingsProvider).downloadWifiOnly;
+  final wifiOnly = !OFDevice.desktop && ref.read(settingsProvider).downloadWifiOnly;
   final messenger = ScaffoldMessenger.of(context);
   try {
     if (itemIds.length == 1) {

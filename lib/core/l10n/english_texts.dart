@@ -106,5 +106,7 @@ const englishTexts = <String, String>{
   'Cette version est signée avec une autre clé : Android refuse de l’installer par-dessus. Désinstallez OptiFin, puis installez-la depuis la page de téléchargement. Vos téléchargements et vos comptes seront à remettre.': 'This version is signed with a different key, so Android will not install it over the current one. Uninstall OptiFin, then install it from the download page. You will need to sign in again and re-download your titles.',
   'Ouvrir la page de téléchargement': 'Open the download page', 'Terminez l’installation dans SideStore.': 'Finish the installation in SideStore.', 'Confirmez l’installation à l’écran.': 'Confirm the installation on screen.', 'Relancer l’installation': 'Start the installation again',
   'Impossible de vérifier : connexion à GitHub indisponible.': 'Could not check: GitHub is unreachable.', 'Le téléchargement est incomplet ou abîmé. Réessayez.': 'The download is incomplete or damaged. Try again.',
+  'Installer et redémarrer': 'Install and restart', 'Installation… OptiFin va redémarrer.': 'Installing… OptiFin will restart.', 'Quittez OptiFin, puis glissez la nouvelle version dans Applications.': 'Quit OptiFin, then drag the new version to Applications.',
+  'Qualité maximale': 'Maximum quality', 'Plein écran': 'Full screen', 'Couper le son': 'Mute', 'Rétablir le son': 'Unmute',
   'Lire « {0} »': 'Play “{0}”', 'Bande-annonce': 'Trailer', 'Studio': 'Studio', 'vu': 'watched',
 };

@@ -29,7 +29,7 @@ APK=app/build/outputs/apk/release/app-release.apk
 DIST=$(mktemp -d)
 cp "$APK" "$DIST/OptiFin-androidtv.apk"
 MOBILE=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^build-' | sort -t- -k2 -n -r | head -1 || true)
-[ -n "$MOBILE" ] && gh release download "$MOBILE" --dir "$DIST" --pattern 'OptiFin.ipa' --pattern 'OptiFin-android-*.apk' --pattern 'source.json' || true
+[ -n "$MOBILE" ] && gh release download "$MOBILE" --dir "$DIST" --pattern 'OptiFin.ipa' --pattern 'OptiFin-android-*.apk' --pattern 'OptiFin-macos.dmg' --pattern 'source.json' || true
 PC=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^windows-' | sort -t- -k2 -n -r | head -1 || true)
 [ -n "$PC" ] && gh release download "$PC" --dir "$DIST" --pattern 'OptiFin-windows-setup.exe' || true
 

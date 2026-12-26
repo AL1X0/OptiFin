@@ -1,5 +1,8 @@
+import 'dart:io' show Platform;
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 
 part 'app_database.g.dart';
 
@@ -90,7 +93,13 @@ class Downloads extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
-  factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'optifin'));
+  /// Mac : dossier de l'appli. Le dossier par défaut serait « Documents », visible et soumis à autorisation.
+  factory AppDatabase.open() => AppDatabase(
+    driftDatabase(
+      name: 'optifin',
+      native: Platform.isMacOS ? const DriftNativeOptions(databaseDirectory: getApplicationSupportDirectory) : null,
+    ),
+  );
 
   @override
   int get schemaVersion => 4;

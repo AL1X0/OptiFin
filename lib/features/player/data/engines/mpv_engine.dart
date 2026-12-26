@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:optifin_native_player/optifin_native_player.dart' show NativePlayers;
 
 import '../../../../core/logging/app_log.dart';
+import '../../../../core/platform/desktop_window.dart';
 import '../../domain/playback_engine.dart';
 
 /// Moteur libmpv (via media_kit) : lit quasiment tout (MKV, HEVC, AV1, DTS,
@@ -14,7 +15,7 @@ import '../../domain/playback_engine.dart';
 ///
 /// libmpv n'est chargé qu'à la première création d'un [MpvEngine] (jamais au
 /// démarrage de l'app) : voir [MpvEngine.create].
-class MpvEngine implements PlaybackEngine {
+class MpvEngine implements PlaybackEngine, VolumeHost {
   MpvEngine._(this._player, this._video) {
     _subscriptions.addAll([
       _player.stream.playing.listen((v) => _emit(_snapshot.copyWith(playing: v))),
@@ -83,7 +84,8 @@ class MpvEngine implements PlaybackEngine {
       _initialized = true;
     }
     const hwdec = 'auto-safe';
-    AppLog.i('mpv', 'Création du moteur (libmpv, décodage matériel $hwdec)');
+    final gpu = !Platform.isMacOS || await DesktopWindow.acceleratedVideo();
+    AppLog.i('mpv', 'Création du moteur (libmpv, décodage matériel $hwdec${gpu ? '' : ', image sans carte graphique'})');
     final player = Player(
       configuration: PlayerConfiguration(
         title: 'OptiFin',
@@ -97,7 +99,7 @@ class MpvEngine implements PlaybackEngine {
     );
     final video = VideoController(
       player,
-      configuration: const VideoControllerConfiguration(enableHardwareAcceleration: true, hwdec: hwdec),
+      configuration: VideoControllerConfiguration(enableHardwareAcceleration: gpu, hwdec: hwdec),
     );
     final engine = MpvEngine._(player, video);
     await engine._configure();
@@ -271,6 +273,12 @@ class MpvEngine implements PlaybackEngine {
     if (!Platform.isAndroid) return false;
     return NativePlayers.enterPictureInPicture(width: _player.state.width ?? 16, height: _player.state.height ?? 9);
   }
+
+  @override
+  double get volume => _player.state.volume / 100;
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume.clamp(0.0, 1.0) * 100);
 
   @override
   Future<void> setSubtitleDelay(Duration delay) => _set('sub-delay', (delay.inMilliseconds / 1000).toStringAsFixed(3));

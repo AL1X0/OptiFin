@@ -54,7 +54,11 @@ Future<void> bootstrap() async {
     overrides: [appDatabaseProvider.overrideWithValue(db), tokenVaultProvider.overrideWithValue(vault)],
   );
   final (session, settings, identity) = await (
-    container.read(accountStoreProvider).restoreActiveSession(),
+    // Trousseau illisible (autorisation refusée sur Mac) : écran de connexion plutôt qu'une fenêtre vide.
+    container.read(accountStoreProvider).restoreActiveSession().catchError((Object e) {
+      AppLog.w('app', 'Session non restaurée : $e');
+      return null;
+    }, test: (e) => e is PlatformException),
     loadSettings(db),
     identityFuture,
   ).wait;

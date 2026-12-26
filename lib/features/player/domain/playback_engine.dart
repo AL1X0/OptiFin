@@ -228,6 +228,13 @@ class SubtitleStyle {
 
 enum SubtitleBackground { none, shadow, box }
 
+/// Moteur qui règle son propre volume, de 0 à 1 (Mac : le volume du système ne s'applique pas
+/// toujours, par exemple sur une TV en HDMI).
+abstract interface class VolumeHost {
+  double get volume;
+  Future<void> setVolume(double volume);
+}
+
 /// Moteur dont la vue vidéo sait dessiner elle-même le verre des commandes
 /// (iOS : Liquid Glass natif dans la vue AVPlayer, voir `NativeGlassScope`).
 abstract interface class NativeGlassHost {

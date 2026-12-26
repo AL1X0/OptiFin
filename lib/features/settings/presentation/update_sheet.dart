@@ -14,6 +14,7 @@ import '../../../core/logging/app_log.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/providers.dart';
 import '../data/app_updater.dart';
+import '../data/mac_update_installer.dart';
 
 /// Client sans lien avec le serveur Jellyfin : aucun jeton n'est envoyé à GitHub.
 final appUpdaterProvider = Provider<AppUpdater>((ref) {
@@ -27,7 +28,7 @@ final appUpdaterProvider = Provider<AppUpdater>((ref) {
 Future<void> showUpdateSheet(BuildContext context) =>
     showOFSheet<void>(context, builder: (_) => const UpdateSheet());
 
-enum _Step { checking, upToDate, available, downloading, permission, wrongSignature, handedOver, failed }
+enum _Step { checking, upToDate, available, downloading, installing, permission, manual, wrongSignature, handedOver, failed }
 
 /// Paramètres › « Rechercher une mise à jour ».
 class UpdateSheet extends ConsumerStatefulWidget {
@@ -45,6 +46,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   final _cancel = CancelToken();
 
   bool get _ios => Platform.isIOS;
+  bool get _mac => Platform.isMacOS;
 
   @override
   void initState() {
@@ -79,6 +81,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             current: ref.read(clientIdentityProvider).version,
             assets: AppUpdater.assetNames(
               ios: _ios,
+              mac: _mac,
               abis: Platform.isAndroid ? await AppUpdateInstaller.abis() : const [],
             ),
           );
@@ -93,7 +96,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     if (update == null) return;
     try {
       if (_ios) return await _openSideStore(update);
-      if (!await AppUpdateInstaller.canInstall()) {
+      if (!_mac && !await AppUpdateInstaller.canInstall()) {
         _show(_Step.permission);
         return;
       }
@@ -110,6 +113,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             },
           );
       if (!mounted) return;
+      if (_mac) return await _installMac(file);
       if (await AppUpdateInstaller.sameSignature(file.path) == false) {
         AppLog.w('update', 'APK signé avec une autre clé : installation par-dessus impossible');
         _show(_Step.wrongSignature);
@@ -120,6 +124,24 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     } catch (e) {
       if (mounted) _fail(e);
     }
+  }
+
+  /// Mac : l'appli est remplacée puis redémarre. Si macOS s'y oppose, l'image disque s'ouvre et
+  /// l'utilisateur glisse l'appli lui-même.
+  Future<void> _installMac(File dmg) async {
+    _show(_Step.installing);
+    final installer = MacUpdateInstaller();
+    try {
+      if (await installer.canReplace()) {
+        await installer.replaceWith(dmg);
+        await installer.relaunchAfter(pid);
+        exit(0);
+      }
+    } catch (e) {
+      AppLog.w('update', 'Remplacement automatique impossible : $e');
+    }
+    await Process.run('open', [dmg.path]);
+    _show(_Step.manual);
   }
 
   /// iPhone et iPad : c'est SideStore qui signe et installe ; à défaut, la page de téléchargement.
@@ -148,10 +170,20 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           update.sizeMb,
           current,
         ]),
-        _ios ? L.t('Ouvrir dans SideStore') : L.t('Télécharger et installer'),
+        _ios
+            ? L.t('Ouvrir dans SideStore')
+            : _mac
+            ? L.t('Installer et redémarrer')
+            : L.t('Télécharger et installer'),
         () => unawaited(_install()),
       ),
       _Step.downloading => (L.f('Téléchargement… {0} %', [(_progress * 100).round()]), null, null),
+      _Step.installing => (L.t('Installation… OptiFin va redémarrer.'), null, null),
+      _Step.manual => (
+        L.t('Quittez OptiFin, puis glissez la nouvelle version dans Applications.'),
+        L.t('Relancer l’installation'),
+        () => unawaited(_install()),
+      ),
       _Step.permission => (
         L.t('Autorisez OptiFin à installer des applis, puis revenez ici et relancez la mise à jour.'),
         L.t('Ouvrir le réglage'),
@@ -185,7 +217,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             liveRegion: true,
             child: Text(text, style: OFTypography.body.copyWith(color: OFColors.textSecondary)),
           ),
-          if (_step == _Step.checking || _step == _Step.downloading) ...[
+          if (_step == _Step.checking || _step == _Step.downloading || _step == _Step.installing) ...[
             const SizedBox(height: OFSpacing.lg),
             LinearProgressIndicator(value: _step == _Step.downloading ? _progress : null),
           ],

@@ -64,6 +64,8 @@ class SettingsScreen extends ConsumerWidget {
     const serverDefault = '';
     final defaultLanguage = L.t('Choix du serveur');
     final languages = {serverDefault: defaultLanguage, ...preferredLanguages};
+    // Mac : un seul réseau et un seul lecteur (libmpv), donc pas de réglage cellulaire, Wi-Fi ni moteur.
+    final quality = OFDevice.desktop ? L.t('Qualité maximale') : L.t('Qualité maximale en Wi-Fi');
 
     return OFRouteTitle(
       title: L.t('Paramètres'),
@@ -80,15 +82,16 @@ class SettingsScreen extends ConsumerWidget {
           _Section(L.t('Lecture ').trim()),
           _Tile(
             icon: Icons.wifi_rounded,
-            title: L.t('Qualité maximale en Wi-Fi'),
+            title: quality,
             value: bitrateChoices[settings.maxBitrateWifi] ?? '${settings.maxBitrateWifi}',
             onTap: () => pick<int>(
-              title: L.t('Qualité maximale en Wi-Fi'),
+              title: quality,
               options: bitrateChoices,
               current: settings.maxBitrateWifi,
               onSelected: (v) => controller.update((s) => s.copyWith(maxBitrateWifi: v)),
             ),
           ),
+          if (!OFDevice.desktop)
           _Tile(
             icon: Icons.signal_cellular_alt_rounded,
             title: L.t('Qualité maximale en cellulaire'),
@@ -100,6 +103,7 @@ class SettingsScreen extends ConsumerWidget {
               onSelected: (v) => controller.update((s) => s.copyWith(maxBitrateCellular: v)),
             ),
           ),
+          if (!OFDevice.desktop)
           _Tile(
             icon: Icons.memory_rounded,
             title: L.t('Moteur de lecture'),
@@ -119,6 +123,7 @@ class SettingsScreen extends ConsumerWidget {
               onSelected: (v) => controller.update((s) => s.copyWith(enginePreference: v)),
             ),
           ),
+          if (!OFDevice.desktop)
           _Tile(
             icon: Icons.closed_caption_outlined,
             title: L.t('Sous-titres image (PGS) sur du HDR'),
@@ -217,6 +222,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           _Section(L.t('Stockage')),
+          if (!OFDevice.desktop)
           SwitchListTile(
             secondary: const Icon(Icons.wifi_rounded, color: OFColors.textSecondary),
             title: Text(L.t('Télécharger en Wi-Fi uniquement'), style: OFTypography.body),

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/design_system/design_system.dart';
 import '../../../core/providers.dart';
 import '../data/server_discovery.dart';
 import '../domain/entities.dart';
@@ -8,7 +9,10 @@ final serverDiscoveryProvider = Provider<ServerDiscovery>((ref) => ServerDiscove
 
 /// Serveurs du réseau local ; relancé à chaque `ref.invalidate`.
 final discoveredServersProvider = StreamProvider.autoDispose<List<DiscoveredServer>>(
-  (ref) => ref.watch(serverDiscoveryProvider).discover(),
+  // Mac : le temps de répondre à la demande d'accès au réseau local.
+  (ref) => ref
+      .watch(serverDiscoveryProvider)
+      .discover(timeout: Duration(seconds: OFDevice.desktop ? 15 : 3)),
 );
 
 /// Serveur validé en cours de connexion (entre l'écran serveur et l'écran login).

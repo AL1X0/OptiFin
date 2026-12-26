@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../core/logging/app_log.dart';
 import '../domain/entities.dart';
 import '../domain/server_address.dart';
 
@@ -41,6 +42,15 @@ class ServerDiscovery {
         found[server.id] = server;
         controller.add(found.values.toList(growable: false));
       }
+      // Envoi refusé après coup (Mac : accès au réseau local pas encore autorisé, réseau coupé).
+    }, onError: (Object e) => AppLog.w('discovery', 'Recherche sur le réseau local : $e'));
+    // Demande répétée : un paquet perdu, ou l'autorisation du réseau local donnée entre-temps.
+    final resend = Timer.periodic(const Duration(seconds: 2), (_) {
+      try {
+        socket!.send(utf8.encode(message), InternetAddress('255.255.255.255'), port);
+      } on SocketException {
+        // Prochain essai dans 2 s.
+      }
     });
     final timer = Timer(timeout, controller.close);
 
@@ -48,6 +58,7 @@ class ServerDiscovery {
       yield* controller.stream;
     } finally {
       timer.cancel();
+      resend.cancel();
       await sub.cancel();
       socket.close();
     }

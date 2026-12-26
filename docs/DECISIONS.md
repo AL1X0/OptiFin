@@ -459,3 +459,15 @@ connexion, choix du moteur (un seul moteur sous Windows), réglages propres au r
   `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD` ; sans eux elle avertit et garde la clé de
   debug. En local : `android/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), hors dépôt.
 - Au premier passage à la clé permanente, il faut désinstaller puis réinstaller l'appli une seule fois.
+
+## Appli Mac (2026-12-26)
+
+- Même code Flutter que le mobile (`macos/`), seul moteur : libmpv. `OFDevice.desktop` active la souris, le clavier et
+  le plein écran (canal `optifin/window`), et masque les réglages cellulaire, Wi-Fi et moteur.
+- Volume réglé dans mpv (`VolumeHost`) : le volume du système ne s'applique pas à une TV en HDMI.
+- Hors bac à sable et signature « ad hoc » (pas de compte développeur Apple) : macOS demande « Ouvrir quand même » au
+  premier lancement, et l'accès au trousseau après chaque mise à jour, car la signature change. Base, journaux et
+  téléchargements dans `~/Library/Application Support/app.optifin.optifin`.
+- Mise à jour : `OptiFin-macos.dmg` de la release `build-N` vérifié (SHA-256, signature, identifiant), appli remplacée puis
+  relancée ; si macOS refuse, l'image disque s'ouvre.
+- La CI compile pour Apple Silicon et Intel, lance l'appli, teste la mise à jour et lit une vidéo sur un vrai Mac.

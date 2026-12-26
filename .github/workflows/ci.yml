@@ -1,6 +1,6 @@
 name: CI
 
-# Applis mobiles (iPhone, iPad, Android, Android TV). L'appli PC a son propre workflow
+# Applis mobiles (iPhone, iPad, Android, Android TV) et Mac. L'appli PC a son propre workflow
 # (windows.yml) : une modification limitée à windows-native/ ne relance pas ces compilations.
 on:
   push:
@@ -120,7 +120,8 @@ jobs:
   ios:
     name: IPA iOS (non signée)
     needs: test
-    runs-on: macos-latest
+    # Mac Intel : les Mac Apple Silicon de GitHub restaient introuvables (compilation annulée après 15 min).
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -154,13 +155,78 @@ jobs:
           name: optifin-ios-unsigned
           path: build/ipa/OptiFin-unsigned.ipa
 
+  # Appli Mac (Apple Silicon et Intel), signée « ad hoc » faute de compte développeur Apple.
+  macos:
+    name: Appli Mac
+    needs: test
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter build macos --release --build-name="$(./.github/scripts/build_name.sh)" --build-number=${{ github.run_number }}
+      - name: Vérifier l'appli construite
+        run: |
+          app=build/macos/Build/Products/Release/OptiFin.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "$BUNDLE_ID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(./.github/scripts/build_name.sh)"
+          # Apple Silicon et Intel, bibliothèques comprises.
+          for f in "$app/Contents/MacOS/OptiFin" "$app"/Contents/Frameworks/*.framework; do
+            [ -d "$f" ] && f="$f/$(basename "$f" .framework)"
+            archs=$(lipo -archs "$f")
+            echo "$(basename "$f") : $archs"
+            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
+          done
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ./.github/scripts/macos_dmg.sh "$app" build/dmg/OptiFin-macos.dmg
+          ls -la build/dmg
+      - name: Démarrage de l'appli
+        run: |
+          log="$HOME/Library/Application Support/app.optifin.optifin/optifin.log"
+          open build/macos/Build/Products/Release/OptiFin.app
+          for _ in $(seq 60); do grep -q 'Première image' "$log" 2>/dev/null && break; sleep 1; done
+          cat "$log"
+          grep -q 'Première image' "$log"
+          # Pas « ! grep » : bash n'arrête pas le script sur une commande inversée.
+          if grep -q 'Erreur non interceptée' "$log"; then exit 1; fi
+          pgrep -x OptiFin
+          pkill -x OptiFin
+      - name: Mise à jour par-dessus l'appli installée
+        run: OPTIFIN_DMG="$PWD/build/dmg/OptiFin-macos.dmg" flutter test test/features/settings/mac_update_installer_test.dart
+      # Même appli, compilée avec un programme de contrôle à la place de l'interface (l'image disque est déjà faite).
+      - name: Lecture, plein écran et comptes sur un vrai Mac
+        timeout-minutes: 20
+        run: |
+          swiftc macos/Runner/FullScreenState.swift tool/mac_check/fullscreen_test.swift -o "$RUNNER_TEMP/plein-ecran"
+          "$RUNNER_TEMP/plein-ecran"
+          result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
+          flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
+          open build/macos/Build/Products/Release/OptiFin.app
+          for _ in $(seq 190); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1; done
+          cat "$result"
+          # Repris en annotation : lisible même si GitHub perd le journal de la tâche.
+          echo "::notice title=Contrôle Mac::$(sed 's/%/%25/g' "$result" | awk '{printf "%s%%0A", $0}')"
+          if ! grep -q '^FIN : tout est bon' "$result"; then
+            sample OptiFin 2 -mayDie 2>/dev/null | head -150 || true
+            sleep 10
+            python3 .github/scripts/macos_crash.py
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optifin-macos
+          path: build/dmg/OptiFin-macos.dmg
+
   # Publication SideStore : une Release par build de main, avec l'IPA et la source.
   # Source à ajouter dans SideStore :
   #   https://raw.githubusercontent.com/AL1X0/OptiFin/sidestore/source.json
   # (l'ancienne adresse releases/latest/download/source.json reste valide)
   release:
     name: Publication SideStore
-    needs: [ios, android]
+    needs: [ios, android, macos]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -177,6 +243,10 @@ jobs:
         with:
           name: optifin-android
           path: dist/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: optifin-macos
+          path: dist
       # Installateur PC de la dernière version publiée par le workflow Windows : la « dernière
       # Release » contient toujours tout.
       - name: Reprendre l'installateur PC
@@ -213,7 +283,7 @@ jobs:
           # Installateur Windows : mise à jour automatique de l'appli PC (si la build a réussi).
           WINDOWS=$(ls dist/OptiFin-windows-setup.exe 2>/dev/null || true)
           TVAPK=$(ls dist/OptiFin-androidtv.apk 2>/dev/null || true)
-          gh release create "$TAG" dist/OptiFin.ipa dist/OptiFin-android-*.apk $WINDOWS $TVAPK dist/source.json --draft --target "$GITHUB_SHA" --title "OptiFin $VERSION" --notes "$(git log -1 --pretty=%B)"
+          gh release create "$TAG" dist/OptiFin.ipa dist/OptiFin-android-*.apk dist/OptiFin-macos.dmg $WINDOWS $TVAPK dist/source.json --draft --target "$GITHUB_SHA" --title "OptiFin $VERSION" --notes "$(git log -1 --pretty=%B)"
           gh release edit "$TAG" --draft=false --latest
       # Source servie directement (sans redirection ni lien signé qui expire) :
       #   https://raw.githubusercontent.com/AL1X0/OptiFin/sidestore/source.json

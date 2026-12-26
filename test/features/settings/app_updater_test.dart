@@ -13,7 +13,12 @@ Map<String, Object?> _release(String tag, String name, {bool prerelease = false,
   'draft': false,
   'prerelease': prerelease,
   'assets': [
-    for (final f in ['OptiFin-android-arm64-v8a.apk', 'OptiFin-android-armeabi-v7a.apk', 'OptiFin.ipa'])
+    for (final f in [
+      'OptiFin-android-arm64-v8a.apk',
+      'OptiFin-android-armeabi-v7a.apk',
+      'OptiFin.ipa',
+      'OptiFin-macos.dmg',
+    ])
       {'name': f, 'size': 60000000, 'digest': digest, 'browser_download_url': 'https://dl.test/$tag/$f'},
   ],
 };
@@ -41,6 +46,7 @@ void main() {
     String? file(List<String> assets) =>
         AppUpdater.latest(releases, current: '1.0.1', assets: assets)?.url.pathSegments.last;
     expect(file(AppUpdater.assetNames(ios: true, abis: const [])), 'OptiFin.ipa');
+    expect(file(AppUpdater.assetNames(ios: false, mac: true, abis: const [])), 'OptiFin-macos.dmg');
     expect(file(AppUpdater.assetNames(ios: false, abis: ['armeabi-v7a'])), 'OptiFin-android-armeabi-v7a.apk');
     expect(file(AppUpdater.assetNames(ios: false, abis: ['riscv64'])), isNull);
   });
@@ -53,7 +59,8 @@ void main() {
   test('empreinte vérifiée après le téléchargement', () async {
     final dir = await Directory.systemTemp.createTemp('optifin_update');
     addTearDown(() => dir.delete(recursive: true));
-    final dio = Dio()..httpClientAdapter = FakeHttpAdapter({'GET https://dl.test/x.apk': const FakeResponse(200, 'abc')});
+    final dio = Dio()
+      ..httpClientAdapter = FakeHttpAdapter({'GET https://dl.test/x.apk': const FakeResponse(200, 'abc')});
     AppUpdate update(String sha) =>
         AppUpdate(version: '1.0.79', url: Uri.parse('https://dl.test/x.apk'), size: 3, sha256: sha);
     const sha = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';

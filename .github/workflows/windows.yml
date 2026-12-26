@@ -91,7 +91,7 @@ jobs:
         run: |
           MOBILE=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^build-' | sort -t- -k2 -n -r | head -1)
           echo "Build mobile reprise : ${MOBILE:-aucune}"
-          [ -n "$MOBILE" ] && gh release download "$MOBILE" --dir dist --pattern 'OptiFin.ipa' --pattern 'OptiFin-android-*.apk' --pattern 'source.json'
+          [ -n "$MOBILE" ] && gh release download "$MOBILE" --dir dist --pattern 'OptiFin.ipa' --pattern 'OptiFin-android-*.apk' --pattern 'OptiFin-macos.dmg' --pattern 'source.json'
           TV=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^tv-' | sort -t- -k2 -n -r | head -1 || true)
           [ -n "$TV" ] && gh release download "$TV" --dir dist --pattern 'OptiFin-androidtv.apk'
           ls -la dist

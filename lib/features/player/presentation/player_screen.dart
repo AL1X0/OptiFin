@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerHoverEvent, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:volume_controller/volume_controller.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/media/formatters.dart';
 import '../../../core/media/media_item.dart';
+import '../../../core/platform/desktop_window.dart';
 import '../../../app/router.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../domain/engine_selector.dart';
@@ -72,7 +74,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final next = ref.read(playerControllerProvider(widget.args)).nextItemId;
     if (next != null) {
       context.pushReplacement(Routes.play(next));
-    } else if (context.canPop()) {
+      return;
+    }
+    if (OFDevice.desktop) unawaited(DesktopWindow.leavePlayer());
+    if (context.canPop()) {
       context.pop();
     }
   }
@@ -318,6 +323,9 @@ class _CloseButton extends StatelessWidget {
 ///
 /// Gestes : toucher = afficher/masquer, double-toucher = ±10 s, glissé vertical à
 /// gauche = luminosité, à droite = volume. Verrou : plus aucun geste jusqu'au déverrouillage.
+///
+/// Mac : bouger la souris affiche les contrôles, clic = lecture/pause, double-clic = plein écran,
+/// molette = volume ; touches dans [_PlayerControlsState._onDesktopKey].
 class PlayerControls extends StatefulWidget {
   const PlayerControls({
     super.key,
@@ -374,6 +382,7 @@ class _PlayerControlsState extends State<PlayerControls> {
   Duration? _scrubbing;
   _SeekFeedback? _feedback;
   Timer? _feedbackTimer;
+  Timer? _levelTimer;
   bool _menu = false;
   PlayerMenuPage _menuPage = PlayerMenuPage.root;
 
@@ -405,7 +414,11 @@ class _PlayerControlsState extends State<PlayerControls> {
   void initState() {
     super.initState();
     _scheduleHide();
-    unawaited(_readLevels());
+    if (OFDevice.desktop) {
+      _applyVolume();
+    } else {
+      unawaited(_readLevels());
+    }
     widget.back?.handle = _handleBack;
   }
 
@@ -446,6 +459,10 @@ class _PlayerControlsState extends State<PlayerControls> {
   ///   repousse leur masquage).
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (OFDevice.desktop) {
+      final result = _onDesktopKey(event);
+      if (result != null) return result;
+    }
     final key = event.logicalKey;
     final repeat = event is KeyRepeatEvent;
     if (key == LogicalKeyboardKey.mediaPlayPause ||
@@ -500,6 +517,84 @@ class _PlayerControlsState extends State<PlayerControls> {
     return KeyEventResult.ignored;
   }
 
+  /// Raccourcis du Mac, contrôles affichés ou non : espace ou K = lecture/pause, ← → = ∓10 s,
+  /// ↑ ↓ = volume, M = muet, F = plein écran, N = épisode suivant, Échap = menu, plein écran puis lecteur.
+  /// null : touche laissée à la navigation habituelle (menu ouvert, Tab, raccourcis de macOS…).
+  KeyEventResult? _onDesktopKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isMetaPressed || keyboard.isControlPressed || keyboard.isAltPressed) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final first = event is! KeyRepeatEvent;
+    if (key == LogicalKeyboardKey.escape) {
+      if (first) unawaited(_escape());
+    } else if (key == LogicalKeyboardKey.keyF) {
+      if (first) unawaited(DesktopWindow.toggleFullScreen());
+    } else if (key == LogicalKeyboardKey.keyM) {
+      if (first) _toggleMute();
+    } else if (_menu) {
+      return null;
+    } else if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) {
+      if (first) {
+        unawaited(widget.controller.togglePlay());
+        _show();
+      }
+    } else if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
+      _seekBy(key == LogicalKeyboardKey.arrowRight ? _skip : -_skip);
+    } else if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+      _changeVolume(key == LogicalKeyboardKey.arrowUp ? 0.05 : -0.05);
+    } else if (key == LogicalKeyboardKey.keyN && widget.state.extras.nextEpisode != null) {
+      if (first) unawaited(widget.controller.playNext());
+    } else {
+      return null;
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _escape() async {
+    if (_menu) return _closeMenu();
+    if (await DesktopWindow.isFullScreen()) return DesktopWindow.toggleFullScreen();
+    if (mounted) widget.onClose();
+  }
+
+  /// Volume du Mac, gardé d'une vidéo à l'autre jusqu'à la fermeture de l'appli.
+  static double _desktopVolume = 1;
+  static bool _muted = false;
+
+  VolumeHost? get _volumeHost => widget.engine is VolumeHost ? widget.engine as VolumeHost : null;
+
+  void _applyVolume() => unawaited(_volumeHost?.setVolume(_muted ? 0 : _desktopVolume));
+
+  void _changeVolume(double delta) {
+    _muted = false;
+    _desktopVolume = (_desktopVolume + delta).clamp(0.0, 1.0);
+    _applyVolume();
+    _flashVolume();
+  }
+
+  void _toggleMute() {
+    _muted = !_muted;
+    _applyVolume();
+    _flashVolume();
+  }
+
+  void _flashVolume() {
+    _levelTimer?.cancel();
+    setState(() {
+      _volume = _muted ? 0 : _desktopVolume;
+      _level = _Level.volume;
+    });
+    _levelTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _level = null);
+    });
+  }
+
+  @override
+  void didUpdateWidget(PlayerControls old) {
+    super.didUpdateWidget(old);
+    // Nouveau moteur (changement de piste, reprise) : il repart à plein volume.
+    if (OFDevice.desktop && !identical(old.engine, widget.engine)) _applyVolume();
+  }
+
   /// Valeurs de départ des gestes. Plugins absents (tests, plateforme) : valeurs par défaut.
   Future<void> _readLevels() async {
     try {
@@ -519,11 +614,14 @@ class _PlayerControlsState extends State<PlayerControls> {
     _hideTimer?.cancel();
     _feedbackTimer?.cancel();
     _unlockTimer?.cancel();
-    // La luminosité revient à celle du système en quittant le lecteur.
-    unawaited(ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((Object _) {}));
-    try {
-      VolumeController.instance.showSystemUI = true;
-    } catch (_) {}
+    _levelTimer?.cancel();
+    if (!OFDevice.desktop) {
+      // La luminosité revient à celle du système en quittant le lecteur.
+      unawaited(ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((Object _) {}));
+      try {
+        VolumeController.instance.showSystemUI = true;
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -555,6 +653,19 @@ class _PlayerControlsState extends State<PlayerControls> {
     } else {
       _show();
     }
+  }
+
+  /// Mac : clic sur la vidéo.
+  void _click() {
+    if (_menu) return _closeMenu();
+    unawaited(widget.controller.togglePlay());
+    _show();
+  }
+
+  /// Mac : la souris bouge, les contrôles restent affichés.
+  void _hover(PointerHoverEvent event) {
+    if (event.delta == Offset.zero || _menu) return;
+    _visible ? _scheduleHide() : _show();
   }
 
   void _openMenu([PlayerMenuPage page = PlayerMenuPage.root]) {
@@ -696,7 +807,8 @@ class _PlayerControlsState extends State<PlayerControls> {
     final ui = widget.state;
     final next = ui.extras.nextEpisode;
     final metrics = _Metrics.of(context);
-    return Focus(
+    final desktop = OFDevice.desktop;
+    final controls = Focus(
       focusNode: _keys,
       autofocus: true,
       onKeyEvent: _onKey,
@@ -706,6 +818,13 @@ class _PlayerControlsState extends State<PlayerControls> {
         onPointerDown: (_) => NativeGlassScope.maybeOf(context)?.wake(),
         onPointerMove: (_) => NativeGlassScope.maybeOf(context)?.wake(),
         onPointerUp: (_) => NativeGlassScope.maybeOf(context)?.wake(),
+        onPointerSignal: desktop
+            ? (event) {
+                if (event is PointerScrollEvent && !_menu && event.scrollDelta.dy != 0) {
+                  _changeVolume(event.scrollDelta.dy < 0 ? 0.05 : -0.05);
+                }
+              }
+            : null,
         child: BackdropGroup(
           child: StreamBuilder<PlayerSnapshot>(
             stream: widget.engine.snapshots,
@@ -723,13 +842,13 @@ class _PlayerControlsState extends State<PlayerControls> {
                   // les zones vides laissent passer vers cette couche.
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: _toggle,
-                    onDoubleTapDown: _doubleTapSeek,
-                    onDoubleTap: () {},
-                    onVerticalDragStart: _levelStart,
-                    onVerticalDragUpdate: _levelUpdate,
-                    onVerticalDragEnd: _levelEnd,
-                    onVerticalDragCancel: _levelEnd,
+                    onTap: desktop ? _click : _toggle,
+                    onDoubleTapDown: desktop ? null : _doubleTapSeek,
+                    onDoubleTap: desktop ? () => unawaited(DesktopWindow.toggleFullScreen()) : () {},
+                    onVerticalDragStart: desktop ? null : _levelStart,
+                    onVerticalDragUpdate: desktop ? null : _levelUpdate,
+                    onVerticalDragEnd: desktop ? null : _levelEnd,
+                    onVerticalDragCancel: desktop ? null : _levelEnd,
                   ),
                   if (_feedback != null) IgnorePointer(child: _SeekIndicator(feedback: _feedback!)),
                   if (_level != null)
@@ -800,6 +919,8 @@ class _PlayerControlsState extends State<PlayerControls> {
                                     widget.onCycleFit();
                                     _show();
                                   },
+                                  onToggleMute: desktop ? _toggleMute : null,
+                                  muted: _muted,
                                   onToggleDebug: () => setState(() => _debug = !_debug),
                                   playFocus: _playFocus,
                                 )
@@ -914,6 +1035,12 @@ class _PlayerControlsState extends State<PlayerControls> {
         ),
       ),
     );
+    if (!desktop) return controls;
+    return MouseRegion(
+      cursor: _visible ? MouseCursor.defer : SystemMouseCursors.none,
+      onHover: _hover,
+      child: controls,
+    );
   }
 }
 
@@ -994,6 +1121,8 @@ class _ControlsLayer extends StatelessWidget {
     required this.onCycleFit,
     required this.onToggleDebug,
     required this.playFocus,
+    this.onToggleMute,
+    this.muted = false,
   });
 
   /// Focus du bouton lecture/pause (clavier).
@@ -1018,6 +1147,10 @@ class _ControlsLayer extends StatelessWidget {
   final VoidCallback? onPictureInPicture;
   final VoidCallback onCycleFit;
   final VoidCallback onToggleDebug;
+
+  /// Mac seulement : boutons muet et plein écran.
+  final VoidCallback? onToggleMute;
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
@@ -1097,6 +1230,20 @@ class _ControlsLayer extends StatelessWidget {
                             label: 'Picture-in-Picture',
                             size: m.button,
                             onTap: onPictureInPicture!,
+                          ),
+                        if (onToggleMute != null)
+                          _BareButton(
+                            icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                            label: muted ? L.t('Rétablir le son') : L.t('Couper le son'),
+                            size: m.button,
+                            onTap: onToggleMute!,
+                          ),
+                        if (OFDevice.desktop)
+                          _BareButton(
+                            icon: Icons.open_in_full_rounded,
+                            label: L.t('Plein écran'),
+                            size: m.button,
+                            onTap: () => unawaited(DesktopWindow.toggleFullScreen()),
                           ),
                         _BareButton(icon: fitIcon, label: fitLabel, size: m.button, onTap: onCycleFit),
                         _BareButton(
