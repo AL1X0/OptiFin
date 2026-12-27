@@ -46,6 +46,17 @@ Future<void> _accounts() async {
   _expect('base dans le dossier de l’appli', File('${_result.parent.path}/optifin.sqlite').existsSync());
 }
 
+bool _hasTexture() {
+  var found = false;
+  void visit(Element e) {
+    if (e.widget is Texture) found = true;
+    e.visitChildren(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visit);
+  return found;
+}
+
 Future<void> _playback() async {
   _log('  carte graphique utilisable : ${await DesktopWindow.acceleratedVideo()}');
   final engine = await MpvEngine.create(verbose: true);
@@ -53,18 +64,7 @@ Future<void> _playback() async {
   await engine.open(EngineMedia(url: Uri.file(const String.fromEnvironment('VIDEO'))));
   await _until('dimensions de la vidéo', () => engine.snapshot.videoSize == const Size(320, 180));
   await _until('lecture qui avance', () => engine.snapshot.position > const Duration(milliseconds: 800));
-  bool texture() {
-    var found = false;
-    void visit(Element e) {
-      if (e.widget is Texture) found = true;
-      e.visitChildren(visit);
-    }
-
-    WidgetsBinding.instance.rootElement?.visitChildren(visit);
-    return found;
-  }
-
-  await _until('image affichée', texture);
+  await _until('image affichée', _hasTexture);
   await engine.setVolume(0.4);
   await _until('volume', () => (engine.volume - 0.4).abs() < 0.01);
   await engine.pause();
@@ -75,18 +75,25 @@ Future<void> _playback() async {
   await engine.dispose();
 }
 
-/// Vidéos ouvertes et fermées à la suite, en pleine lecture ou à peine lancées. media_kit détruit
-/// mpv 5 s après la fermeture : c'est là que l'appli plantait.
+/// Vidéos ouvertes et fermées à la suite, en pleine lecture ou à peine lancées, puis attente : media_kit
+/// détruit mpv 5 s après une fermeture.
 Future<void> _reopen() async {
-  for (var i = 0; i < 6; i++) {
-    final engine = await MpvEngine.create();
+  for (var i = 1; i <= 6; i++) {
+    final watch = Stopwatch()..start();
+    final engine = await MpvEngine.create(verbose: true);
+    _log('  $i : lecteur prêt (${watch.elapsedMilliseconds} ms)');
     runApp(MaterialApp(home: engine.buildView()));
     await engine.open(EngineMedia(url: Uri.file(const String.fromEnvironment('VIDEO'))));
-    if (i.isEven) {
-      await _until('vidéo ${i + 1} lue', () => engine.snapshot.position > const Duration(milliseconds: 300));
+    _log('  $i : vidéo ouverte (${watch.elapsedMilliseconds} ms)');
+    if (i.isOdd) {
+      await _until('$i : image et lecture', () {
+        final s = engine.snapshot;
+        return s.videoSize == const Size(320, 180) && s.position > const Duration(milliseconds: 300) && _hasTexture();
+      });
     }
     runApp(const ColoredBox(color: Colors.black));
     await engine.dispose();
+    _log('  $i : fermée (${watch.elapsedMilliseconds} ms)');
   }
   await Future<void>.delayed(const Duration(seconds: 7));
   _log('  ok : toujours ouverte après 6 vidéos fermées');

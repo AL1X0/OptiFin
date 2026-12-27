@@ -472,3 +472,4 @@ connexion, choix du moteur (un seul moteur sous Windows), réglages propres au r
   relancée ; si macOS refuse, l'image disque s'ouvre.
 - La CI compile pour Apple Silicon et Intel, lance l'appli, teste la mise à jour et lit une vidéo sur un vrai Mac.
 - Copie corrigée de `media_kit_video` (`packages/media_kit_video`) : l'original laissait mpv se détruire avant la fin du rendu, d'où un plantage aléatoire 5 s après la fermeture d'une vidéo sur Mac.
+- Un seul lecteur mpv sur Mac, repris d'une vidéo à l'autre (`MpvEngine._spare`) : en détruire un pendant que le suivant s'ouvre bloquait l'appli sur la CI.
