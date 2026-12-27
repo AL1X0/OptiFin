@@ -160,6 +160,7 @@ jobs:
     name: Appli Mac
     needs: test
     runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -196,29 +197,55 @@ jobs:
           pkill -x OptiFin
       - name: Mise à jour par-dessus l'appli installée
         run: OPTIFIN_DMG="$PWD/build/dmg/OptiFin-macos.dmg" flutter test test/features/settings/mac_update_installer_test.dart
-      # Même appli, compilée avec un programme de contrôle à la place de l'interface (l'image disque est déjà faite).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optifin-macos
+          path: build/dmg/OptiFin-macos.dmg
+
+  # Même appli, compilée avec un programme de contrôle à la place de l'interface.
+  macos-check:
+    name: Contrôle sur un Mac
+    needs: test
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
       - name: Lecture, plein écran et comptes sur un vrai Mac
         timeout-minutes: 20
         run: |
           swiftc macos/Runner/FullScreenState.swift tool/mac_check/fullscreen_test.swift -o "$RUNNER_TEMP/plein-ecran"
           "$RUNNER_TEMP/plein-ecran"
           result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
-          flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
-          open build/macos/Build/Products/Release/OptiFin.app
-          for _ in $(seq 190); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1; done
-          cat "$result"
-          # Repris en annotation : lisible même si GitHub perd le journal de la tâche.
-          echo "::notice title=Contrôle Mac::$(sed 's/%/%25/g' "$result" | awk '{printf "%s%%0A", $0}')"
-          if ! grep -q '^FIN : tout est bon' "$result"; then
-            sample OptiFin 2 -mayDie 2>/dev/null | head -150 || true
-            sleep 10
-            python3 .github/scripts/macos_crash.py
-            exit 1
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: optifin-macos
-          path: build/dmg/OptiFin-macos.dmg
+          # Intel seulement : le Mac de la CI n'exécute que cette moitié.
+          FLUTTER_XCODE_ARCHS=x86_64 flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
+          # Trois lancements : certains défauts n'apparaissent qu'une fois sur plusieurs.
+          for essai in 1 2 3; do
+            rm -f "$result"
+            open build/macos/Build/Products/Release/OptiFin.app
+            for _ in $(seq 240); do
+              grep -q '^FIN' "$result" 2>/dev/null && break
+              sleep 1
+              [ -f "$result" ] && ! pgrep -x OptiFin >/dev/null && break
+            done
+            cat "$result"
+            # Repris en annotation : lisible même si GitHub perd le journal de la tâche.
+            echo "::notice title=Contrôle Mac $essai::$(sed 's/%/%25/g' "$result" | awk '{printf "%s%%0A", $0}')"
+            if ! grep -q '^FIN : tout est bon' "$result"; then
+              tail -80 "$(dirname "$result")/optifin.log" || true
+              sample OptiFin 1 -mayDie -file /tmp/pile.txt >/dev/null 2>&1 || true
+              grep -v '^ *0x' /tmp/pile.txt | cut -c1-170 | head -400 || true
+              sleep 10
+              python3 .github/scripts/macos_crash.py
+              exit 1
+            fi
+            pkill -9 -x OptiFin || true
+            sleep 2
+          done
 
   # Publication SideStore : une Release par build de main, avec l'IPA et la source.
   # Source à ajouter dans SideStore :
@@ -226,7 +253,7 @@ jobs:
   # (l'ancienne adresse releases/latest/download/source.json reste valide)
   release:
     name: Publication SideStore
-    needs: [ios, android, macos]
+    needs: [ios, android, macos, macos-check]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

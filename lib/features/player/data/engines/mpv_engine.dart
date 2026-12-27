@@ -76,6 +76,20 @@ class MpvEngine implements PlaybackEngine, VolumeHost {
 
   static bool _initialized = false;
 
+  /// Mac : un seul lecteur mpv, repris d'une vidéo à l'autre. En détruire un pendant que le suivant
+  /// s'ouvre bloquait ou fermait l'appli.
+  static (Player, VideoController)? _spare;
+  static bool _lent = false;
+
+  Future<void> _resetForReuse() async {
+    await _player.setRate(1);
+    await _player.setVolume(100);
+    await _player.setAudioTrack(AudioTrack.auto());
+    await _player.setSubtitleTrack(SubtitleTrack.auto());
+    await setSubtitleDelay(Duration.zero);
+    await setAudioDelay(Duration.zero);
+  }
+
   /// Charge libmpv à la demande puis crée le moteur.
   /// [verbose] : logs mpv détaillés (mode debug).
   static Future<MpvEngine> create({bool verbose = false}) async {
@@ -84,6 +98,21 @@ class MpvEngine implements PlaybackEngine, VolumeHost {
       _initialized = true;
     }
     const hwdec = 'auto-safe';
+    if (Platform.isMacOS) {
+      // Épisode suivant : l'écran précédent rend son lecteur juste après l'ouverture du nouveau.
+      for (var i = 0; i < 30 && _lent && _spare == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      final spare = _spare;
+      if (spare != null) {
+        _spare = null;
+        AppLog.i('mpv', 'Reprise du lecteur précédent');
+        final engine = MpvEngine._(spare.$1, spare.$2);
+        await engine._resetForReuse();
+        return engine;
+      }
+      _lent = true;
+    }
     final gpu = !Platform.isMacOS || await DesktopWindow.acceleratedVideo();
     AppLog.i('mpv', 'Création du moteur (libmpv, décodage matériel $hwdec${gpu ? '' : ', image sans carte graphique'})');
     final player = Player(
@@ -287,7 +316,20 @@ class MpvEngine implements PlaybackEngine, VolumeHost {
   Future<void> setAudioDelay(Duration delay) => _set('audio-delay', (delay.inMilliseconds / 1000).toStringAsFixed(3));
 
   @override
-  Widget buildView({BoxFit fit = BoxFit.contain}) => Video(
+  Widget buildView({BoxFit fit = BoxFit.contain}) => Platform.isMacOS
+      // Lecteur repris : la dernière image de la vidéo précédente ne réapparaît pas.
+      ? StreamBuilder<bool>(
+          stream: snapshots.map((s) => s.status != PlaybackStatus.loading).distinct(),
+          initialData: _snapshot.status != PlaybackStatus.loading,
+          builder: (_, visible) => Visibility(
+            visible: visible.data!,
+            maintainState: true,
+            child: _buildVideo(fit),
+          ),
+        )
+      : _buildVideo(fit);
+
+  Widget _buildVideo(BoxFit fit) => Video(
     controller: _video,
     controls: (_) => const SizedBox.shrink(),
     fit: fit,
@@ -306,6 +348,16 @@ class MpvEngine implements PlaybackEngine, VolumeHost {
     }
     await _snapshots.close();
     await _events.close();
+    if (Platform.isMacOS && _spare == null) {
+      try {
+        await _player.stop().timeout(const Duration(seconds: 5));
+        _spare = (_player, _video);
+        return;
+      } catch (e) {
+        AppLog.w('mpv', 'Lecteur non repris : $e');
+        _lent = false;
+      }
+    }
     await _player.dispose();
   }
 }

@@ -46,6 +46,17 @@ Future<void> _accounts() async {
   _expect('base dans le dossier de l’appli', File('${_result.parent.path}/optifin.sqlite').existsSync());
 }
 
+bool _hasTexture() {
+  var found = false;
+  void visit(Element e) {
+    if (e.widget is Texture) found = true;
+    e.visitChildren(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visit);
+  return found;
+}
+
 Future<void> _playback() async {
   _log('  carte graphique utilisable : ${await DesktopWindow.acceleratedVideo()}');
   final engine = await MpvEngine.create(verbose: true);
@@ -53,18 +64,7 @@ Future<void> _playback() async {
   await engine.open(EngineMedia(url: Uri.file(const String.fromEnvironment('VIDEO'))));
   await _until('dimensions de la vidéo', () => engine.snapshot.videoSize == const Size(320, 180));
   await _until('lecture qui avance', () => engine.snapshot.position > const Duration(milliseconds: 800));
-  bool texture() {
-    var found = false;
-    void visit(Element e) {
-      if (e.widget is Texture) found = true;
-      e.visitChildren(visit);
-    }
-
-    WidgetsBinding.instance.rootElement?.visitChildren(visit);
-    return found;
-  }
-
-  await _until('image affichée', texture);
+  await _until('image affichée', _hasTexture);
   await engine.setVolume(0.4);
   await _until('volume', () => (engine.volume - 0.4).abs() < 0.01);
   await engine.pause();
@@ -73,6 +73,30 @@ Future<void> _playback() async {
   await _until('saut à 4 s', () => engine.snapshot.position >= const Duration(milliseconds: 3900));
   runApp(const ColoredBox(color: Colors.black));
   await engine.dispose();
+}
+
+/// Vidéos ouvertes et fermées à la suite, en pleine lecture ou à peine lancées, puis attente : media_kit
+/// détruit mpv 5 s après une fermeture.
+Future<void> _reopen() async {
+  for (var i = 1; i <= 6; i++) {
+    final watch = Stopwatch()..start();
+    final engine = await MpvEngine.create(verbose: true);
+    _log('  $i : lecteur prêt (${watch.elapsedMilliseconds} ms)');
+    runApp(MaterialApp(home: engine.buildView()));
+    await engine.open(EngineMedia(url: Uri.file(const String.fromEnvironment('VIDEO'))));
+    _log('  $i : vidéo ouverte (${watch.elapsedMilliseconds} ms)');
+    if (i.isOdd) {
+      await _until('$i : image et lecture', () {
+        final s = engine.snapshot;
+        return s.videoSize == const Size(320, 180) && s.position > const Duration(milliseconds: 300) && _hasTexture();
+      });
+    }
+    runApp(const ColoredBox(color: Colors.black));
+    await engine.dispose();
+    _log('  $i : fermée (${watch.elapsedMilliseconds} ms)');
+  }
+  await Future<void>.delayed(const Duration(seconds: 7));
+  _log('  ok : toujours ouverte après 6 vidéos fermées');
 }
 
 /// Entrée seulement : le Mac virtuel de la CI ne termine jamais l'animation, même pour une fenêtre
@@ -94,10 +118,15 @@ Future<void> main() async {
   _result = File('${(await getApplicationSupportDirectory()).path}/controle.txt')..writeAsStringSync('');
   runApp(const ColoredBox(color: Colors.black));
   var failed = false;
-  for (final (name, check) in [('Lecture', _playback), ('Comptes', _accounts), ('Plein écran', _fullScreen)]) {
+  for (final (name, check) in [
+    ('Lecture', _playback),
+    ('Fermetures', _reopen),
+    ('Comptes', _accounts),
+    ('Plein écran', _fullScreen),
+  ]) {
     _log(name);
     try {
-      await check().timeout(const Duration(seconds: 60));
+      await check().timeout(const Duration(seconds: 120));
     } catch (e) {
       failed = true;
       _log('  ÉCHEC : $e');
