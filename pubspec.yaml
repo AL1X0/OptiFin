@@ -53,7 +53,9 @@ dependencies:
     path: packages/optifin_native_player
   url_launcher: ^6.3.2
   media_kit: ^1.2.6
-  media_kit_video: ^2.0.1
+  # Copie corrigée (Mac : plantage à la fermeture d'une vidéo), voir packages/media_kit_video/OPTIFIN.md.
+  media_kit_video:
+    path: packages/media_kit_video
   media_kit_libs_video: ^1.0.7
   connectivity_plus: ^7.3.1
   flutter_cache_manager: ^3.4.5

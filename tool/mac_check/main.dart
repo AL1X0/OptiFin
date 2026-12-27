@@ -75,6 +75,23 @@ Future<void> _playback() async {
   await engine.dispose();
 }
 
+/// Vidéos ouvertes et fermées à la suite, en pleine lecture ou à peine lancées. media_kit détruit
+/// mpv 5 s après la fermeture : c'est là que l'appli plantait.
+Future<void> _reopen() async {
+  for (var i = 0; i < 6; i++) {
+    final engine = await MpvEngine.create();
+    runApp(MaterialApp(home: engine.buildView()));
+    await engine.open(EngineMedia(url: Uri.file(const String.fromEnvironment('VIDEO'))));
+    if (i.isEven) {
+      await _until('vidéo ${i + 1} lue', () => engine.snapshot.position > const Duration(milliseconds: 300));
+    }
+    runApp(const ColoredBox(color: Colors.black));
+    await engine.dispose();
+  }
+  await Future<void>.delayed(const Duration(seconds: 7));
+  _log('  ok : toujours ouverte après 6 vidéos fermées');
+}
+
 /// Entrée seulement : le Mac virtuel de la CI ne termine jamais l'animation, même pour une fenêtre
 /// vide. La sortie est vérifiée à part (`fullscreen_test.swift`).
 Future<void> _fullScreen() async {
@@ -94,10 +111,15 @@ Future<void> main() async {
   _result = File('${(await getApplicationSupportDirectory()).path}/controle.txt')..writeAsStringSync('');
   runApp(const ColoredBox(color: Colors.black));
   var failed = false;
-  for (final (name, check) in [('Lecture', _playback), ('Comptes', _accounts), ('Plein écran', _fullScreen)]) {
+  for (final (name, check) in [
+    ('Lecture', _playback),
+    ('Fermetures', _reopen),
+    ('Comptes', _accounts),
+    ('Plein écran', _fullScreen),
+  ]) {
     _log(name);
     try {
-      await check().timeout(const Duration(seconds: 60));
+      await check().timeout(const Duration(seconds: 120));
     } catch (e) {
       failed = true;
       _log('  ÉCHEC : $e');
