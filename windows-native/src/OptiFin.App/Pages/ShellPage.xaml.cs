@@ -213,16 +213,10 @@ public sealed partial class ShellPage : Page
         if (_requestsTab is null)
         {
             _requestsTab = AddTab(requests.TabName, "\uE710", typeof(RequestsPage), at: 2);
-            _requestsTab.Compact = _compactTabs;
             _requestsTab.Selected = ContentFrame.Content is RequestsPage;
-            // Un nom de plus dans la barre : la place est à recompter avec les noms affichés.
-            if (_compactTabs)
-            {
-                _compactTabs = false;
-                foreach (var (tab, _) in _tabs) tab.Compact = false;
-            }
         }
         _requestsTab.Badge = requests.News;
+        FitBar();
     }
 
     // ------------------------------------------------------------ Mise à jour
