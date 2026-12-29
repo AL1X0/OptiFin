@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -145,7 +146,7 @@ fun RequestsScreen(nav: AppNav) {
         RequestsPage(page, nav, selected, head = {
             if (current.pages.size > 1) {
                 // ▲ depuis la page revient sur la rubrique affichée, pas sur la plus proche.
-                Row(Modifier.padding(start = OF.Gutter - 18.dp).focusRestorer(selected), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(start = OF.Gutter - 18.dp).focusRestorer(selected).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (s in current.pages) {
                         val label = if (s.news && news > 0) "${s.title} · $news" else s.title
                         SectionTab(label, s.page == page, if (s.page == page) Modifier.focusRequester(selected) else Modifier) { Requests.section.value = s.page }
@@ -438,7 +439,7 @@ private fun Buttons(buttons: List<RequestButton>, runner: ActionRunner, modifier
     // On arrive toujours sur le premier bouton utilisable (le principal), pas sur le plus proche.
     val first = remember { FocusRequester() }
     val entry = buttons.indexOfFirst { !it.disabled }
-    FlowRow(if (entry >= 0) modifier.focusRestorer(first) else modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(if (entry >= 0) modifier.focusRestorer(first).focusGroup() else modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         buttons.forEachIndexed { i, b ->
             TvButton(b.label, { runner.run(b.action) }, if (i == entry) Modifier.focusRequester(first) else Modifier, icon = icon(b.icon), primary = b.primary, enabled = !b.disabled)
         }
@@ -572,7 +573,7 @@ private fun LazyListScope.grid(key: String, b: RequestBlock.Cards, state: Reques
     val cards = (b.cards + known?.cards.orEmpty()).distinctBy { it.key }
     val rows = cards.chunked(COLUMNS)
     itemsIndexed(rows, key = { i, _ -> "$key-$i" }) { i, row ->
-        Row(Modifier.padding(horizontal = OF.Gutter).focusRestorer(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(Modifier.padding(horizontal = OF.Gutter).focusRestorer().focusGroup(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             for (card in row) androidx.compose.runtime.key(card.key) { Poster(card, key, WIDTH, state, runner) }
         }
         if (known != null && i >= rows.size - 3) LaunchedEffect(known.more, rows.size) { known.load() }
