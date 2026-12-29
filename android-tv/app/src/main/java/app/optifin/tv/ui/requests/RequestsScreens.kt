@@ -128,6 +128,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -204,7 +205,7 @@ private class ActionRunner(private val nav: AppNav, private val scope: Coroutine
     fun perform(action: RequestAction.Do, values: JsonObject?) {
         if (busy != null) return
         busy = action
-        scope.launch {
+        scope.launch(Dispatchers.Main.immediate) {
             try {
                 if (Requests.act(action, values)?.close == true && !root) nav.back()
             } finally {
