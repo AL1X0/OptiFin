@@ -31,13 +31,24 @@ object AppUpdater {
     private data class Asset(val name: String = "", val browserDownloadUrl: String = "", val size: Long = 0, val digest: String? = null)
 
     @Serializable
-    private data class Release(val tagName: String = "", val name: String? = null, val draft: Boolean = false, val prerelease: Boolean = false, val assets: List<Asset> = emptyList())
+    private data class Release(val tagName: String = "", val name: String? = null, val body: String? = null, val draft: Boolean = false, val prerelease: Boolean = false, val assets: List<Asset> = emptyList())
 
-    data class Update(val version: String, val url: String, val size: Long, val sha256: String? = null) {
+    data class Update(val version: String, val url: String, val size: Long, val sha256: String? = null, val notes: String? = null) {
         val sizeMb: Long get() = size / 1_000_000
     }
 
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; namingStrategy = kotlinx.serialization.json.JsonNamingStrategy.SnakeCase }
+
+    /** Mise à jour trouvée et pas encore installée : entrée « Mise à jour » du menu. */
+    private val _available = kotlinx.coroutines.flow.MutableStateFlow<Update?>(null)
+    val available: kotlinx.coroutines.flow.StateFlow<Update?> = _available
+
+    /** Nouveautés sans la mise en forme de GitHub ni les signatures de commit. */
+    internal fun cleanNotes(body: String?): String? = body.orEmpty().lines()
+        .map { it.trimEnd() }
+        .filterNot { Regex("^[A-Z][A-Za-z]*(-[A-Za-z]+)+: ").containsMatchIn(it) }
+        .joinToString("\n") { it.replace(Regex("^#+ "), "").replace(Regex("^\\s*[-*] "), "• ").replace("**", "").replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1") }
+        .replace(Regex("\n{3,}"), "\n\n").trim().ifEmpty { null }
 
     /** Version plus récente que celle installée, ou null. */
     suspend fun check(): Update? {
@@ -50,7 +61,7 @@ object AppUpdater {
         } catch (e: java.io.IOException) {
             throw ApiException.from(e)
         }
-        return latest(body, BuildConfig.VERSION_NAME.removeSuffix("-debug"))
+        return latest(body, BuildConfig.VERSION_NAME.removeSuffix("-debug")).also { _available.value = it }
     }
 
     /** Release TV la plus récente de la liste GitHub [body], si elle dépasse [current]. */
@@ -59,7 +70,7 @@ object AppUpdater {
         val best = releases.filter { !it.draft && !it.prerelease }.mapNotNull { r ->
             val asset = r.assets.firstOrNull { it.name == ASSET } ?: return@mapNotNull null
             val version = r.tagName.removePrefix("tv-").toIntOrNull()?.let { "1.2.$it" } ?: return@mapNotNull null
-            Update(version, asset.browserDownloadUrl, asset.size, asset.digest?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
+            Update(version, asset.browserDownloadUrl, asset.size, asset.digest?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"), cleanNotes(r.body))
         }.maxWithOrNull { a, b -> compare(a.version, b.version) } ?: return null
         return if (compare(best.version, current) > 0) best else null
     }

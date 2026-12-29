@@ -115,6 +115,9 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
 
+    // Adresses à ouvrir sur le téléphone (codes QR).
+    implementation("com.google.zxing:core:3.5.3")
+
     val media3 = "1.9.4"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")

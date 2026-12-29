@@ -55,6 +55,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        Requests.active.value = true
+    }
+
+    override fun onStop() {
+        Requests.active.value = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         itemFrom(intent)?.let { launchItem.value = it }

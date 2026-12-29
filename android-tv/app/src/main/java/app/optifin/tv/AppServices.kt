@@ -116,6 +116,7 @@ object AppServices {
         images = ImageUrls(session.server.baseUrl)
         _session.value = session
         WatchParty.attach(client)
+        Requests.attach(client, session.account.id)
     }
 
     fun switchTo(accountId: String): Boolean {
@@ -128,6 +129,7 @@ object AppServices {
     suspend fun signOut(revoke: Boolean = true) {
         val session = _session.value ?: return
         WatchParty.attach(null)
+        Requests.attach(null, "")
         if (revoke) auth.logout(session)
         accounts.forgetToken(session.account.id)
         client = null

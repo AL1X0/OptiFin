@@ -108,6 +108,18 @@ val EnglishTexts: Map<String, String> = mapOf(
     "Téléchargement : {0} %" to "Downloading: {0}%", "Installer" to "Install", "Compte" to "Account", "Changer de compte" to "Switch account", "Connecté en tant que {0}" to "Signed in as {0}", "Gérer" to "Manage",
     "Ajouter un compte" to "Add an account", "Autre utilisateur ou autre serveur" to "Another user or server", "Se déconnecter" to "Sign out", "Le compte reste proposé à la connexion" to "The account stays available at sign-in",
     "Tout" to "All", "Avertissements" to "Warnings", "Erreurs" to "Errors", "Envoyer" to "Send", "Journal envoyé au serveur" to "Log sent to the server", "Journal envoyé au serveur : {0}" to "Log sent to the server: {0}",
-    "Client Jellyfin pour Android TV.\n\nAppareil : {0}\n\n" to "Jellyfin client for Android TV.\n\nDevice: {0}\n\n", "Bibliothèques : " to "Libraries: ", "Recherche" to "Search", "Accueil" to "Home", "OptiFin TV {0} est disponible : Réglages › Rechercher une mise à jour" to "OptiFin TV {0} is available: Settings › Check for updates",
+    "Client Jellyfin pour Android TV.\n\nAppareil : {0}\n\n" to "Jellyfin client for Android TV.\n\nDevice: {0}\n\n", "Bibliothèques : " to "Libraries: ", "Recherche" to "Search", "Accueil" to "Home", "OptiFin TV {0} est disponible : menu › Mise à jour" to "OptiFin TV {0} is available: menu › Update",
     "{0} Mb/s" to "{0} Mbps", "extension FFmpeg de Jellyfin (LGPL/GPL)" to "Jellyfin FFmpeg extension (LGPL/GPL)", "Effacer" to "Clear",
+
+    // Demande (greffon AskFin)
+    "Demande" to "Requests",
+    "L’action a échoué." to "The action failed.",
+    "À ouvrir sur votre téléphone" to "Open this on your phone",
+    "Scannez ce code avec l’appareil photo." to "Scan this code with your camera.",
+    "Oui" to "Yes",
+    "Non" to "No",
+    "Tout voir" to "See all",
+    "{0} %" to "{0}%",
+    "Mise à jour {0}" to "Update {0}",
+    "Suivez les indications d’Android pour terminer l’installation." to "Follow Android’s prompts to finish installing.",
 )

@@ -212,42 +212,62 @@ private fun <T> ChoiceDialog(choice: Choice<T>, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** Mise à jour : dernière version publiée sur GitHub, téléchargement puis installation. */
+/** Mise à jour : nouveautés de la dernière version, téléchargement (annulable) puis installation. */
 @Composable
-private fun UpdateDialog(onDismiss: () -> Unit) {
-    var state by remember { mutableStateOf(L.t("Recherche d’une mise à jour…")) }
-    var update by remember { mutableStateOf<AppUpdater.Update?>(null) }
+internal fun UpdateDialog(onDismiss: () -> Unit) {
+    val known = remember { AppUpdater.available.value }
+    fun offer(u: AppUpdater.Update) = L.f("Version {0} disponible ({1} Mo).", u.version, u.sizeMb)
+    var state by remember { mutableStateOf(known?.let(::offer) ?: L.t("Recherche d’une mise à jour…")) }
+    var update by remember { mutableStateOf(known) }
     var progress by remember { mutableStateOf<Float?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope = rememberCoroutineScope()
+    val button = remember { FocusRequester() }
     LaunchedEffect(Unit) {
+        if (known != null) return@LaunchedEffect
         try {
             val found = AppUpdater.check()
             update = found
-            state = if (found == null) L.f("OptiFin TV est à jour ({0}).", AppServices.version) else L.f("Version {0} disponible ({1} Mo).", found.version, found.sizeMb)
+            state = if (found == null) L.f("OptiFin TV est à jour ({0}).", AppServices.version) else offer(found)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             state = e.userMessage()
         }
     }
     TvDialog(L.t("Mise à jour"), onDismiss) {
         Text(state, style = MaterialTheme.typography.bodyLarge, color = OF.TextSecondary)
-        progress?.let { Text(L.f("Téléchargement : {0} %", (it * 100).toInt()), style = MaterialTheme.typography.bodyMedium, color = OF.TextTertiary) }
-        Spacer(Modifier.height(16.dp))
         val u = update
-        if (u != null && progress == null) {
-            TvButton(L.t("Installer"), {
+        val p = progress
+        if (p != null) {
+            app.optifin.tv.ui.components.ProgressLine(p.toDouble(), Modifier.padding(top = 12.dp))
+            Text(L.f("Téléchargement : {0} %", (p * 100).toInt()), style = MaterialTheme.typography.bodyMedium, color = OF.TextTertiary)
+        } else {
+            u?.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = OF.TextPrimary, maxLines = 14, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)) }
+        }
+        Spacer(Modifier.height(16.dp))
+        when {
+            u != null && p == null -> TvButton(L.t("Installer"), {
                 progress = 0f
-                scope.launch {
+                state = offer(u)
+                job = scope.launch {
                     try {
                         AppUpdater.install(AppServices.context, u) { progress = it }
+                        // Fenêtre d'Android refusée ou fermée : on peut la rouvrir.
+                        state = L.t("Suivez les indications d’Android pour terminer l’installation.")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         state = e.userMessage()
+                    } finally {
                         progress = null
                     }
                 }
-            }, primary = true)
-        } else {
-            TvButton(L.t("Fermer"), onDismiss, primary = u == null)
+            }, Modifier.focusRequester(button), primary = true)
+            p != null -> TvButton(L.t("Annuler"), { job?.cancel() }, Modifier.focusRequester(button))
+            else -> TvButton(L.t("Fermer"), onDismiss, Modifier.focusRequester(button), primary = true)
         }
+        LaunchedEffect(u != null, p != null) { runCatching { button.requestFocus() } }
     }
 }
 
