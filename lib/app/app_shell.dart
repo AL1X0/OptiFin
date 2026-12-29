@@ -1,35 +1,108 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:optifin_native_player/optifin_native_player.dart' show NativeGlassView;
 
 import '../core/design_system/design_system.dart';
 import '../core/l10n/l.dart';
+import '../features/requests/domain/request_blocks.dart';
+import '../features/requests/presentation/request_actions.dart';
+import '../features/requests/presentation/request_page_view.dart' show NewsDot;
+import '../features/requests/presentation/requests_providers.dart';
+import '../features/requests/presentation/requests_screen.dart';
 
 class _Tab {
-  _Tab(this.label, this.icon, this.selectedIcon);
+  const _Tab(this.branch, this.label, this.icon, this.selectedIcon, {this.count = 0});
 
+  /// Rang de la branche dans le routeur : un onglet masqué ne décale pas les autres.
+  final int branch;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+
+  /// Nouvelles à signaler.
+  final int count;
 }
 
-final _tabs = [
-  _Tab(L.t('Accueil'), Icons.home_outlined, Icons.home_rounded),
-  _Tab(L.t('Bibliothèques'), Icons.video_library_outlined, Icons.video_library_rounded),
-  _Tab(L.t('Recherche'), Icons.search_rounded, Icons.search_rounded),
-  _Tab(L.t('Téléchargements'), Icons.download_for_offline_outlined, Icons.download_for_offline_rounded),
+/// Branche de l'onglet « Demande », présent seulement si le serveur a le greffon AskFin.
+const requestsBranch = 2;
+
+List<_Tab> _tabsFor(RequestsTab? requests, int news) => [
+  _Tab(0, L.t('Accueil'), Icons.home_outlined, Icons.home_rounded),
+  _Tab(1, L.t('Bibliothèques'), Icons.video_library_outlined, Icons.video_library_rounded),
+  if (requests != null)
+    _Tab(
+      requestsBranch,
+      requestsTabName(requests),
+      Icons.playlist_add_rounded,
+      Icons.playlist_add_check_rounded,
+      count: news,
+    ),
+  _Tab(3, L.t('Recherche'), Icons.search_rounded, Icons.search_rounded),
+  _Tab(4, L.t('Téléchargements'), Icons.download_for_offline_outlined, Icons.download_for_offline_rounded),
 ];
 
 /// Coquille de navigation : barre d'onglets flottante en pilule de verre, centrée en bas,
 /// sur tous les appareils (sur iOS, vrai verre natif). Le contenu défile dessous (extendBody).
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  StreamSubscription<RequestNewsItem>? _news;
+
+  StatefulNavigationShell get shell => widget.shell;
+
+  @override
+  void initState() {
+    super.initState();
+    _news = ref.read(requestsNewsProvider.notifier).announcements.listen(_announce);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_news?.cancel());
+    super.dispose();
+  }
+
+  /// « Une demande est disponible » : un message discret, jamais par-dessus un film.
+  void _announce(RequestNewsItem news) {
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final action = news.action;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+        persist: false,
+        content: Row(
+          children: [
+            Icon(requestIcon(news.icon) ?? Icons.playlist_add_check_rounded, size: 20),
+            const SizedBox(width: OFSpacing.md),
+            Expanded(child: Text([news.title, news.subtitle].where((t) => t.isNotEmpty).join(' : '))),
+          ],
+        ),
+        action: action is OpenPageAction
+            ? SnackBarAction(label: L.t('Voir'), onPressed: () => _openRequests(action.page))
+            : null,
+      ),
+    );
+  }
+
+  void _openRequests(String page) {
+    if (!mounted) return;
+    shell.goBranch(requestsBranch);
+    ref.read(requestsSectionProvider.notifier).show(page);
+  }
 
   void _select(int index) {
     HapticFeedback.selectionClick();
@@ -45,10 +118,25 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final requests = ref.watch(requestsTabProvider);
+    final tabs = _tabsFor(requests, ref.watch(requestsNewsProvider));
+    final current = tabs.indexWhere((t) => t.branch == shell.currentIndex);
+    if (current < 0) {
+      // Autre compte, ou greffon retiré du serveur : l'onglet ouvert n'existe plus.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && shell.currentIndex == requestsBranch && ref.read(requestsTabProvider) == null) {
+          shell.goBranch(0);
+        }
+      });
+    }
     return Scaffold(
       extendBody: true,
       body: shell,
-      bottomNavigationBar: _FloatingTabBar(current: shell.currentIndex, onSelect: _select),
+      bottomNavigationBar: _FloatingTabBar(
+        tabs: tabs,
+        current: current < 0 ? 0 : current,
+        onSelect: (i) => _select(tabs[i].branch),
+      ),
     );
   }
 }
@@ -58,8 +146,9 @@ class AppShell extends StatelessWidget {
 /// survole. On peut aussi la faire glisser du doigt : relâchée, elle se pose sur l'onglet
 /// le plus proche. Icône au-dessus du libellé sur téléphone, côte à côte sur tablette.
 class _FloatingTabBar extends StatefulWidget {
-  const _FloatingTabBar({required this.current, required this.onSelect});
+  const _FloatingTabBar({required this.tabs, required this.current, required this.onSelect});
 
+  final List<_Tab> tabs;
   final int current;
   final ValueChanged<int> onSelect;
 
@@ -72,6 +161,8 @@ class _FloatingTabBarState extends State<_FloatingTabBar> with SingleTickerProvi
   late final _lens = AnimationController.unbounded(vsync: this, value: widget.current.toDouble());
   bool _dragging = false;
 
+  List<_Tab> get _tabs => widget.tabs;
+
   /// Ressort peu amorti : léger dépassement, comme une goutte qui se pose.
   static const _spring = SpringDescription(mass: 1, stiffness: 320, damping: 21);
   static const _pad = 5.0;
@@ -79,7 +170,12 @@ class _FloatingTabBarState extends State<_FloatingTabBar> with SingleTickerProvi
   @override
   void didUpdateWidget(_FloatingTabBar old) {
     super.didUpdateWidget(old);
-    if (old.current != widget.current && !_dragging) _moveTo(widget.current.toDouble());
+    if (old.tabs.length != widget.tabs.length) {
+      // Un onglet vient d'apparaître ou de partir : la lentille reste sous le même, sans trajet.
+      _lens.value = widget.current.toDouble();
+    } else if (old.current != widget.current && !_dragging) {
+      _moveTo(widget.current.toDouble());
+    }
   }
 
   @override
@@ -124,7 +220,8 @@ class _FloatingTabBarState extends State<_FloatingTabBar> with SingleTickerProvi
     final bottom = MediaQuery.paddingOf(context).bottom;
     final accent = Theme.of(context).colorScheme.primary;
     final tablet = OFDevice.large(context);
-    final tabWidth = tablet ? 168.0 : 90.0;
+    final available = MediaQuery.sizeOf(context).width - OFSpacing.lg * 2 - _pad * 2;
+    final tabWidth = math.min(tablet ? 168.0 : 90.0, available / _tabs.length);
     final height = tablet ? 46.0 : 54.0;
     final nativeGlass = NativeGlassView.supported;
 
@@ -167,7 +264,7 @@ class _FloatingTabBarState extends State<_FloatingTabBar> with SingleTickerProvi
                         Semantics(
                           selected: i == widget.current,
                           button: true,
-                          label: tab.label,
+                          label: tab.count > 0 ? '${tab.label}, ${tab.count}' : tab.label,
                           excludeSemantics: true,
                           onTap: () => widget.onSelect(i),
                           child: GestureDetector(
@@ -182,14 +279,11 @@ class _FloatingTabBarState extends State<_FloatingTabBar> with SingleTickerProvi
                                   scale: 1 + 0.14 * lift * (1 - (i - x).abs()).clamp(0.0, 1.0),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 3),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: _TabContent(
-                                        tab: tab,
-                                        selected: i == nearest,
-                                        accent: accent,
-                                        stacked: !tablet,
-                                      ),
+                                    child: _TabContent(
+                                      tab: tab,
+                                      selected: i == nearest,
+                                      accent: accent,
+                                      stacked: !tablet,
                                     ),
                                   ),
                                 ),
@@ -275,11 +369,17 @@ class _TabContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motion = OFMotion.of(context);
-    final icon = AnimatedStateIcon(
+    final glyph = AnimatedStateIcon(
       icon: selected ? tab.selectedIcon : tab.icon,
       color: selected ? accent : OFColors.textSecondary,
       size: stacked ? 23 : 24,
     );
+    final icon = tab.count == 0
+        ? glyph
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [glyph, Positioned(left: 14, top: -4, child: NewsDot(tab.count))],
+          );
     final label = AnimatedDefaultTextStyle(
       duration: motion.standard,
       style: DefaultTextStyle.of(context).style.merge(
@@ -294,15 +394,19 @@ class _TabContent extends StatelessWidget {
         ? Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [icon, const SizedBox(height: 2), label],
+            // Écran étroit ou grande police : le libellé rétrécit, jamais l'icône.
+            children: [icon, const SizedBox(height: 2), Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: label))],
           )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              icon,
-              const SizedBox(width: OFSpacing.sm),
-              label,
-            ],
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                SizedBox(width: tab.count > 0 ? OFSpacing.lg : OFSpacing.sm),
+                label,
+              ],
+            ),
           );
   }
 }

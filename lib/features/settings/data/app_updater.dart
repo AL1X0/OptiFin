@@ -9,7 +9,7 @@ import '../../../core/network/api_failure.dart';
 
 /// Version publiée plus récente que celle installée.
 class AppUpdate {
-  const AppUpdate({required this.version, required this.url, required this.size, this.sha256});
+  const AppUpdate({required this.version, required this.url, required this.size, this.sha256, this.notes = ''});
 
   final String version;
   final Uri url;
@@ -17,6 +17,9 @@ class AppUpdate {
 
   /// Empreinte annoncée par GitHub, vérifiée après le téléchargement.
   final String? sha256;
+
+  /// Nouveautés de la version, prêtes à afficher.
+  final String notes;
 
   int get sizeMb => (size / 1e6).round();
 }
@@ -80,12 +83,23 @@ class AppUpdater {
           url: url,
           size: (file['size'] as num?)?.toInt() ?? 0,
           sha256: digest.startsWith('sha256:') ? digest.substring(7).toLowerCase() : null,
+          notes: cleanNotes('${r['body'] ?? ''}'),
         );
         break;
       }
     }
     return best;
   }
+
+  /// Texte de la release sans les signatures de commit ni la mise en forme Markdown.
+  static String cleanNotes(String body) => body
+      .split('\n')
+      .map((l) => l.trimRight())
+      .where((l) => !RegExp(r'^[A-Z][A-Za-z]*(-[A-Za-z]+)+: ').hasMatch(l))
+      .map((l) => l.replaceFirst(RegExp(r'^#+ '), '').replaceFirst(RegExp(r'^\s*[-*] '), '• ').replaceAll('**', ''))
+      .join('\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
 
   static int compareVersions(String a, String b) {
     List<int> parts(String v) => [for (final p in v.split(RegExp(r'[.+-]'))) int.tryParse(p) ?? 0];

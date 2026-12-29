@@ -14,6 +14,7 @@ import '../../player/domain/playback_engine.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../domain/app_settings.dart';
 import 'settings_providers.dart';
+import 'update_providers.dart';
 import 'update_sheet.dart';
 import '../../../core/l10n/l.dart';
 
@@ -277,6 +278,10 @@ class SettingsScreen extends ConsumerWidget {
           _Tile(
             icon: Icons.system_update_rounded,
             title: L.t('Rechercher une mise à jour'),
+            value: switch (ref.watch(availableUpdateProvider)) {
+              null => null,
+              final update => L.f('Version {0} disponible', [update.version]),
+            },
             onTap: () => showUpdateSheet(context),
           ),
                   _Tile(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:optifin/app/app_shell.dart';
@@ -14,7 +15,7 @@ import 'package:optifin/core/design_system/design_system.dart';
 void main() {
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
-  /// Coquille à 4 onglets comme l'app ; l'accueil défile, la fiche est [details].
+  /// Coquille à 5 branches comme l'app ; l'accueil défile, la fiche est [details].
   Future<GoRouter> pumpShell(WidgetTester tester, Widget details) async {
     StatefulShellBranch branch(String path, Widget root) => StatefulShellBranch(
       routes: [
@@ -44,12 +45,15 @@ void main() {
                 ),
               ),
             ),
-            for (final path in ['/libraries', '/search', '/downloads']) branch(path, const SizedBox()),
+            for (final path in ['/libraries', '/requests', '/search', '/downloads']) branch(path, const SizedBox()),
           ],
         ),
       ],
     );
-    await tester.pumpWidget(MaterialApp.router(theme: OFTheme.dark(), routerConfig: router));
+    await tester.pumpWidget(
+      // Sans session : pas d'onglet « Demande ».
+      ProviderScope(child: MaterialApp.router(theme: OFTheme.dark(), routerConfig: router)),
+    );
     return router;
   }
 
