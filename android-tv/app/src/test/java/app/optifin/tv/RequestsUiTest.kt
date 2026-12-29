@@ -1,6 +1,7 @@
 package app.optifin.tv
 
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +22,7 @@ import app.optifin.tv.core.auth.TokenCipher
 import app.optifin.tv.ui.shell.MainShell
 import app.optifin.tv.ui.theme.OptiFinTheme
 import java.io.File
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import mockwebserver3.Dispatcher
@@ -35,6 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -126,6 +129,7 @@ class RequestsUiTest {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) {
             compose.mainClock.advanceTimeBy(100)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
             Thread.sleep(40)
         }
     }
@@ -161,8 +165,8 @@ class RequestsUiTest {
         assertTrue("« Demande » suit « Bibliothèques » : ${texts(true)}", focusedOn("Demande"))
         press(Key.DirectionCenter)
         waitFor("page « Découvrir »") { "Horizon perdu" in texts() }
-        waitMs(800)
-        press(Key.DirectionRight)
+        waitFor("focus en tête de page") { focusedOn("Découvrir") }
+        waitMs(500)
     }
 
     @Test

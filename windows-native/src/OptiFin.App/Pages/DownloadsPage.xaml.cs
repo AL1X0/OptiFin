@@ -18,7 +18,7 @@ public sealed partial class DownloadsPage : Page
 {
     private readonly Dictionary<string, (ProgressBar Bar, TextBlock Detail)> _live = [];
     private readonly Dictionary<string, (DispatcherQueueTimer Timer, Border Banner)> _pendingDeletes = [];
-    private string _shown = "";
+    private string? _shown;
 
     public DownloadsPage()
     {

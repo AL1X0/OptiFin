@@ -35,6 +35,12 @@ jobs:
         run: dotnet run --project tests/OptiFin.Core.Tests -c Release
       - name: Compiler
         run: dotnet publish src/OptiFin.App/OptiFin.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:Version=1.1.99 -o out/x64
+      - name: Écran 1920x1080
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution
       - name: Visite
         run: bash ../.github/scripts/windows_visite.sh
       - name: Lecteur (contrôle de publication)

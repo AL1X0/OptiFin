@@ -345,7 +345,7 @@ internal fun qrCode(text: String): Bitmap {
 // ---------------------------------------------------------------- Blocs
 
 private const val COLUMNS = 5
-private val WIDTH = 146.dp
+private val WIDTH = 145.dp
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 private fun LazyListScope.blocks(blocks: List<RequestBlock>, prefix: String, state: Requests.PageState, runner: ActionRunner, onRetry: () -> Unit) {

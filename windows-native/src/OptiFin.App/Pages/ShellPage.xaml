@@ -80,7 +80,7 @@
                 <!-- Mise à jour prête à installer : reste là tant qu'elle n'est pas faite. -->
                 <Button x:Name="UpdateButton" Grid.Column="5" Width="40" Height="40" Padding="0" CornerRadius="20" Margin="0,0,10,0"
                         VerticalAlignment="Center" Background="{StaticResource OFAccentBrush}" BorderThickness="0" Visibility="Collapsed">
-                    <FontIcon Glyph="&#xE896;" FontSize="16" Foreground="Black" />
+                    <FontIcon Glyph="&#xE777;" FontSize="17" Foreground="Black" />
                 </Button>
 
                 <!-- Soirées (SyncPlay) -->

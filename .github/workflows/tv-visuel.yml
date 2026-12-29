@@ -34,4 +34,11 @@ jobs:
               print(re.search(r'<testsuite [^>]*',t).group(0)[:200])
               for m in re.finditer(r'<failure message="([^"]*)"',t): print('ECHEC', html.unescape(m.group(1))[:1500])
           P
-          for f in app/build/screens/*.png; do [ -f "$f" ] && echo "IMG $(basename "$f") $(convert "$f" -resize 960x -quality 70 jpg:- | base64 -w0)"; done
+          pip install -q pillow
+          python3 - <<'P'
+          import glob,io,base64,os
+          from PIL import Image
+          for f in sorted(glob.glob('app/build/screens/*.png')):
+              b=io.BytesIO(); i=Image.open(f).convert('RGB'); i.thumbnail((960,960)); i.save(b,'JPEG',quality=72)
+              print('IMG',os.path.basename(f),base64.b64encode(b.getvalue()).decode())
+          P

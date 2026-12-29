@@ -10,7 +10,13 @@
         </Grid.RowDefinitions>
         <TextBlock Text="Téléchargements" Style="{StaticResource OFTitle1}" Margin="0,0,0,24" />
         <ScrollViewer x:Name="Scroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="Rows" Spacing="12" Padding="0,0,0,48" MaxWidth="1000" HorizontalAlignment="Left" />
+            <!-- Colonne plafonnée : les lignes prennent toute la largeur permise, calées à gauche. -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1000" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="Rows" Spacing="12" Padding="0,0,0,48" />
+            </Grid>
         </ScrollViewer>
         <StackPanel x:Name="UndoBanners" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                     Margin="0,0,0,24" Spacing="8" />

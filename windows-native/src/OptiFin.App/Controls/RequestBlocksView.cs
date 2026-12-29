@@ -87,7 +87,7 @@ public sealed class RequestBlocksView(StackPanel host, ScrollViewer scroll)
             }
             var (old, element) = _shown[i];
             if (old.GetType() == block.GetType() && old.Raw == block.Raw && block is not MessageBlock) continue;
-            if (block is ListBlock list && element is RequestList rows && rows.Update(list))
+            if (block is ListBlock list && element is Grid { Children: [RequestList rows] } && rows.Update(list))
             {
                 _shown[i] = (block, element);
                 continue;
@@ -113,11 +113,20 @@ public sealed class RequestBlocksView(StackPanel host, ScrollViewer scroll)
         NoticeBlock b => Notice(b),
         TextBlockData b => Texts(b),
         ButtonsBlock b => Buttons(b.Buttons, Side),
-        ListBlock b => new RequestList(b) { Margin = Side },
-        FormBlock b => new RequestForm(b) { Margin = Side },
+        ListBlock b => Capped(new RequestList(b), 900),
+        FormBlock b => Capped(new RequestForm(b), 860),
         MessageBlock b => Message(b),
         _ => new Grid(),
     };
+
+    /// <summary>Toute la largeur permise, calée à gauche (étiré avec un maximum, un élément se centrerait).</summary>
+    private static Grid Capped(FrameworkElement content, double max)
+    {
+        var grid = new Grid { Margin = Side };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = max });
+        grid.Children.Add(content);
+        return grid;
+    }
 
     private static Thickness Side => new(HomePage.Gutter, 0, HomePage.Gutter, 0);
 
@@ -529,8 +538,6 @@ public sealed partial class RequestList : StackPanel
     public RequestList(ListBlock block)
     {
         Spacing = 12;
-        MaxWidth = 1100;
-        HorizontalAlignment = HorizontalAlignment.Left;
         _title = block.Title;
         if (_title != null)
         {
@@ -656,8 +663,6 @@ public sealed partial class RequestForm : StackPanel
     {
         _form = form;
         _answers = new RequestAnswers(form.Fields);
-        MaxWidth = 860;
-        HorizontalAlignment = HorizontalAlignment.Left;
         Unloaded += (_, _) => _gone = true;
         Loaded += (_, _) => _gone = false;
         if (form.Collapsed is { } label)
@@ -672,7 +677,6 @@ public sealed partial class RequestForm : StackPanel
     private void Open()
     {
         Children.Clear();
-        HorizontalAlignment = HorizontalAlignment.Stretch;
         var card = new StackPanel { Spacing = 18, Padding = new Thickness(24), CornerRadius = new CornerRadius(16), Background = Ui.Res("OFSurfaceBrush") };
         var head = new StackPanel { Spacing = 4 };
         if (_form.Title != null) head.Children.Add(Ui.Text(_form.Title, "OFTitle2"));
