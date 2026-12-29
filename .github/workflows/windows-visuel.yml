@@ -1,0 +1,43 @@
+name: Visite Windows (temporaire)
+
+on:
+  push:
+    branches: [claude/hopeful-curie-9c79k3]
+    paths: ['windows-native/**', '.github/workflows/windows-visuel.yml', '.github/scripts/windows_visite.sh']
+
+concurrency:
+  group: visite-windows
+  cancel-in-progress: true
+
+jobs:
+  visite:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: windows-native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows-native/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/OptiFin-build
+          key: libmpv-${{ hashFiles('windows-native/src/OptiFin.Mpv/OptiFin.Mpv.csproj') }}
+      - name: Tests
+        run: dotnet run --project tests/OptiFin.Core.Tests -c Release
+      - name: Compiler
+        run: dotnet publish src/OptiFin.App/OptiFin.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:Version=1.1.99 -o out/x64
+      - name: Visite
+        run: bash ../.github/scripts/windows_visite.sh
+      - name: Lecteur (contrôle de publication)
+        if: always()
+        continue-on-error: true
+        run: bash tools/check-player/check-player.sh out/x64/OptiFin.exe
