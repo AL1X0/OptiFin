@@ -14,6 +14,7 @@ import 'core/providers.dart';
 import 'core/storage/app_database.dart';
 import 'core/storage/token_vault.dart';
 import 'features/settings/presentation/settings_providers.dart';
+import 'features/settings/presentation/update_providers.dart';
 
 /// Démarrage minimal : uniquement ce qui est local et rapide (DB, trousseau).
 /// Aucun appel réseau, aucun moteur de lecture (libmpv est chargé à la demande).
@@ -67,6 +68,7 @@ Future<void> bootstrap() async {
   AppLog.i('app', 'Démarrage OptiFin ${identity.version} — session ${session == null ? 'aucune' : 'restaurée'}');
   AppLog.timing('app', 'Services prêts', launch);
 
+  AvailableUpdate.automatic = true;
   runApp(
     ProviderScope(
       retry: networkRetry,

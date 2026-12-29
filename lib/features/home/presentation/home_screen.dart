@@ -5,6 +5,7 @@ import '../../../app/navigation.dart';
 import '../../../core/design_system/design_system.dart';
 import '../../../core/network/api_failure.dart';
 import '../../auth/presentation/account_switcher.dart';
+import '../../settings/presentation/update_sheet.dart';
 import '../../syncplay/presentation/watch_party_sheet.dart';
 import '../../common/presentation/media_cards.dart';
 import '../domain/home_data.dart';
@@ -131,6 +132,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  UpdateButton(),
                   SurpriseButton(),
                   SizedBox(width: OFSpacing.sm),
                   WatchPartyButton(),

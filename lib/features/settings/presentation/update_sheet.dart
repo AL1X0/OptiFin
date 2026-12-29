@@ -14,16 +14,8 @@ import '../../../core/logging/app_log.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/providers.dart';
 import '../data/app_updater.dart';
+import 'update_providers.dart';
 import '../data/mac_update_installer.dart';
-
-/// Client sans lien avec le serveur Jellyfin : aucun jeton n'est envoyé à GitHub.
-final appUpdaterProvider = Provider<AppUpdater>((ref) {
-  final dio = Dio(
-    BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 60)),
-  );
-  ref.onDispose(dio.close);
-  return AppUpdater(dio);
-});
 
 Future<void> showUpdateSheet(BuildContext context) =>
     showOFSheet<void>(context, builder: (_) => const UpdateSheet());
@@ -43,7 +35,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   AppUpdate? _update;
   String? _error;
   double _progress = 0;
-  final _cancel = CancelToken();
+  CancelToken? _cancel;
 
   bool get _ios => Platform.isIOS;
   bool get _mac => Platform.isMacOS;
@@ -51,12 +43,18 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   @override
   void initState() {
     super.initState();
-    unawaited(_check());
+    // Déjà trouvée par la recherche automatique : rien à attendre.
+    _update = ref.read(availableUpdateProvider);
+    if (_update != null) {
+      _step = _Step.available;
+    } else {
+      unawaited(_check());
+    }
   }
 
   @override
   void dispose() {
-    _cancel.cancel();
+    _cancel?.cancel();
     super.dispose();
   }
 
@@ -75,16 +73,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   Future<void> _check() async {
     _show(_Step.checking);
     try {
-      _update = await ref
-          .read(appUpdaterProvider)
-          .check(
-            current: ref.read(clientIdentityProvider).version,
-            assets: AppUpdater.assetNames(
-              ios: _ios,
-              mac: _mac,
-              abis: Platform.isAndroid ? await AppUpdateInstaller.abis() : const [],
-            ),
-          );
+      _update = await ref.read(availableUpdateProvider.notifier).check();
       _show(_update == null ? _Step.upToDate : _Step.available);
     } catch (e) {
       _fail(e);
@@ -107,7 +96,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           .download(
             update,
             directory: await getTemporaryDirectory(),
-            cancel: _cancel,
+            cancel: _cancel = CancelToken(),
             onProgress: (p) {
               if (mounted) setState(() => _progress = p);
             },
@@ -122,7 +111,10 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       await AppUpdateInstaller.install(file.path);
       _show(_Step.handedOver);
     } catch (e) {
-      if (mounted) _fail(e);
+      if (!mounted) return;
+      // Annulé par la personne : retour à la proposition, ce n'est pas une panne.
+      if (_cancel?.isCancelled ?? false) return _show(_Step.available);
+      _fail(e);
     }
   }
 
@@ -221,11 +213,50 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             const SizedBox(height: OFSpacing.lg),
             LinearProgressIndicator(value: _step == _Step.downloading ? _progress : null),
           ],
+          if (_step == _Step.available && update!.notes.isNotEmpty) ...[
+            const SizedBox(height: OFSpacing.lg),
+            // Nouveautés : défilent si elles sont longues, le bouton reste visible.
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.all(OFSpacing.lg),
+                decoration: const BoxDecoration(color: OFColors.surfaceGlass, borderRadius: OFRadius.mdAll),
+                child: SingleChildScrollView(
+                  child: Text(update.notes, style: OFTypography.callout.copyWith(fontWeight: FontWeight.w400)),
+                ),
+              ),
+            ),
+          ],
+          if (_step == _Step.downloading) ...[
+            const SizedBox(height: OFSpacing.xl),
+            OFButton.secondary(label: L.t('Annuler'), expand: true, onPressed: () => _cancel?.cancel()),
+          ],
           if (action != null) ...[
             const SizedBox(height: OFSpacing.xl),
             OFButton(label: action, expand: true, onPressed: onAction),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Bouton « Mise à jour » des écrans principaux : visible seulement quand il y en a une.
+class UpdateButton extends ConsumerWidget {
+  const UpdateButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(availableUpdateProvider) == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(right: OFSpacing.md),
+      child: OFGlassButton(
+        icon: Icons.arrow_circle_down_rounded,
+        label: L.t('Mise à jour'),
+        size: 36,
+        iconSize: 20,
+        // Téléphone étroit : l'icône seule, le titre et le compte gardent leur place.
+        showLabel: MediaQuery.sizeOf(context).width >= 380,
+        onPressed: () => unawaited(showUpdateSheet(context)),
       ),
     );
   }

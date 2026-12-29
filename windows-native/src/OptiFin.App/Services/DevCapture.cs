@@ -45,6 +45,9 @@ public static class DevCapture
                     // étapes minutées des tests (tools/check-player).
                     if (Environment.GetEnvironmentVariable("OPTIFIN_CAPTURE_IMAGES") == "1") await LoadImagesAsync(target);
                     await Capture.SaveAsync(target, Path.Combine(folder, name + ".png"));
+                    // Fenêtre par-dessus la page (mise à jour, confirmation) : absente de l'image de la page.
+                    if (target.XamlRoot is { } xaml && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(xaml).FirstOrDefault(p => p.Child is Microsoft.UI.Xaml.Controls.ContentDialog)?.Child is { } dialog)
+                        await Capture.SaveAsync(dialog, Path.Combine(folder, name + "-fenetre.png"));
                 }
                 catch (Exception e)
                 {

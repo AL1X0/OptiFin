@@ -203,7 +203,7 @@ public sealed partial class LibraryPage : Page
     private void BuildToolbar()
     {
         Toolbar.Children.Clear();
-        var sort = new ComboBox { MinWidth = 180, CornerRadius = new CornerRadius(18) };
+        var sort = new ComboBox { MinWidth = 160, CornerRadius = new CornerRadius(18) };
         foreach (var s in Enum.GetValues<LibrarySort>()) sort.Items.Add(s.Label());
         sort.SelectedIndex = (int)_query.Sort;
         sort.SelectionChanged += (_, _) =>
@@ -224,7 +224,7 @@ public sealed partial class LibraryPage : Page
         };
         Toolbar.Children.Add(order);
 
-        var played = new ComboBox { MinWidth = 140, CornerRadius = new CornerRadius(18) };
+        var played = new ComboBox { MinWidth = 120, CornerRadius = new CornerRadius(18) };
         played.Items.Add(L.T("Tous"));
         played.Items.Add(L.T("Non vus"));
         played.Items.Add(L.T("Vus"));

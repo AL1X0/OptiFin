@@ -109,4 +109,10 @@ const englishTexts = <String, String>{
   'Installer et redémarrer': 'Install and restart', 'Installation… OptiFin va redémarrer.': 'Installing… OptiFin will restart.', 'Quittez OptiFin, puis glissez la nouvelle version dans Applications.': 'Quit OptiFin, then drag the new version to Applications.',
   'Qualité maximale': 'Maximum quality', 'Plein écran': 'Full screen', 'Couper le son': 'Mute', 'Rétablir le son': 'Unmute',
   'Lire « {0} »': 'Play “{0}”', 'Bande-annonce': 'Trailer', 'Studio': 'Studio', 'vu': 'watched',
+
+  'Version {0} disponible': 'Version {0} available',
+
+  // Demandes (greffon AskFin)
+  'Demande': 'Requests', 'Voir': 'View', 'L’action a échoué.': 'The action failed.', 'Impossible d’ouvrir cette adresse.': 'Could not open this address.',
+  'Oui': 'Yes', 'Non': 'No', '{0} %': '{0}%', '{0} : {1}': '{0}: {1}', 'Étape {0} sur {1} : {2}': 'Step {0} of {1}: {2}',
 };

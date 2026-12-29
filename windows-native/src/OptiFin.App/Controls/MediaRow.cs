@@ -27,11 +27,27 @@ public sealed partial class MediaRow : Grid
     };
 
     public MediaRow(string title, IReadOnlyList<MediaItem> items, CardStyle style, double gutter, bool seeAll = false)
+        : this(title, gutter, seeAll)
+    {
+        var width = CardWidth(style);
+        foreach (var item in items)
+        {
+            var card = new MediaCard(item, style, width, loadImage: false);
+            card.LoadImageWhenNear();
+            card.Activated += i => ItemActivated?.Invoke(i);
+            Cards.Children.Add(card);
+        }
+    }
+
+    /// <summary>Cartes de la rangée : ajoutées par l'appelant quand ce ne sont pas des éléments du serveur.</summary>
+    public StackPanel Cards { get; }
+
+    public MediaRow(string title, double gutter, bool seeAll = false)
     {
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var header = new Grid { Margin = new Thickness(gutter, 0, gutter, 12) };
+        var header = new Grid { Margin = new Thickness(gutter, 0, gutter, 12), Visibility = title.Length == 0 && !seeAll ? Visibility.Collapsed : Visibility.Visible };
         header.Children.Add(new TextBlock { Text = title, Style = Ui.StyleOf("OFTitle2") });
         if (seeAll)
         {
@@ -47,8 +63,7 @@ public sealed partial class MediaRow : Grid
         }
         Children.Add(header);
 
-        var width = CardWidth(style);
-        var panel = new StackPanel
+        Cards = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 16,
@@ -57,16 +72,9 @@ public sealed partial class MediaRow : Grid
             // Les cartes arrivent en cascade, de droite à gauche.
             ChildrenTransitions = Ui.Entrance(vertical: 0, horizontal: 60),
         };
-        foreach (var item in items)
-        {
-            var card = new MediaCard(item, style, width, loadImage: false);
-            card.LoadImageWhenNear();
-            card.Activated += i => ItemActivated?.Invoke(i);
-            panel.Children.Add(card);
-        }
         _scroll = new ScrollViewer
         {
-            Content = panel,
+            Content = Cards,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             // Molette : la page défile verticalement, sans être « happée » par la rangée. Défilement
             // horizontal par les flèches, Maj + molette ou la molette horizontale (voir plus bas).

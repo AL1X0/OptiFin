@@ -48,6 +48,8 @@ data class AppSettings(
     val autoPlayNext: Boolean = true,
     /** Rangée « Continuer à regarder » de l'écran d'accueil Android TV. */
     val watchNext: Boolean = true,
+    /** Dernière nouvelle de l'onglet « Demande » annoncée, par compte. */
+    val requestsNews: Map<String, String> = emptyMap(),
 ) {
     /** Débit maximal effectif (0 = « Maximum » → 200 Mb/s, le serveur plafonne). */
     val effectiveMaxBitrate: Long get() = if (maxBitrate <= 0) 200_000_000 else maxBitrate

@@ -187,6 +187,7 @@ public sealed partial class SettingsPage : Page
         Panel.Children.Add(Ui.Section(L.T("À propos")));
         var check = Ui.Secondary(L.T("Rechercher"));
         var status = new TextBlock { Style = Ui.StyleOf("OFCaption"), VerticalAlignment = VerticalAlignment.Center };
+        if (AppUpdater.Available is { } known) status.Text = L.F("Version {0} disponible.", known.Version);
         var stack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         stack.Children.Add(status);
         stack.Children.Add(check);

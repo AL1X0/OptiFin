@@ -3,6 +3,15 @@
 Texte montré aux utilisateurs : fenêtre de mise à jour, release GitHub et Microsoft Store (1 500 caractères au
 plus). Écrire la section de la version à venir avant de publier : `publish.sh` refuse de publier sans elle.
 
+## 1.1.29
+
+- Nouvel onglet « Demande », affiché quand votre serveur Jellyfin a le greffon AskFin : cherchez un film ou une série, demandez-le, suivez vos demandes et leur avancement, avec une annonce quand un titre devient disponible
+- Mise à jour : un bouton bleu reste visible en haut tant qu'elle n'est pas installée, la fenêtre montre les nouveautés, et le téléchargement peut être annulé ou relancé. Elle ne s'ouvre plus pendant un film
+- Barre du haut : les noms des rubriques restent affichés dès qu'il y a la place, et la recherche n'est plus coupée dans une petite fenêtre
+- Bibliothèques : les filtres passent à la ligne au lieu d'être coupés
+- Téléchargements : la page vide explique quoi faire, au lieu de rester noire
+- Réglages : « Bibliothèques » n'est plus surlignée à tort
+
 ## 1.1.28
 
 - Une coupure du réseau pendant un film n'est plus prise pour la fin : la lecture reprend toute seule au même endroit, et l'écran d'erreur propose « Réessayer »

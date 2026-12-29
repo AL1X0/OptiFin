@@ -1,9 +1,16 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:optifin/core/design_system/design_system.dart';
 import 'package:optifin/core/network/api_failure.dart';
+import 'package:optifin/core/network/jellyfin_auth.dart';
+import 'package:optifin/core/providers.dart';
 import 'package:optifin/features/settings/data/app_updater.dart';
+import 'package:optifin/features/settings/presentation/update_providers.dart';
+import 'package:optifin/features/settings/presentation/update_sheet.dart';
 
 import '../../helpers/fake_http.dart';
 
@@ -49,6 +56,44 @@ void main() {
     expect(file(AppUpdater.assetNames(ios: false, mac: true, abis: const [])), 'OptiFin-macos.dmg');
     expect(file(AppUpdater.assetNames(ios: false, abis: ['armeabi-v7a'])), 'OptiFin-android-armeabi-v7a.apk');
     expect(file(AppUpdater.assetNames(ios: false, abis: ['riscv64'])), isNull);
+  });
+
+  test('nouveautés : texte de la release sans signatures ni Markdown', () {
+    expect(
+      AppUpdater.cleanNotes(
+        '## Titre\n\n- **Un** point\n* deux : suite\n\n\n\nCo-Authored-By: X <x@y>\nClaude-Session: https://z\n',
+      ),
+      'Titre\n\n• Un point\n• deux : suite',
+    );
+  });
+
+  testWidgets('feuille : nouveautés, bouton toujours visible', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final update = AppUpdate(
+      version: '1.0.99',
+      url: Uri.parse('https://dl.test/a.apk'),
+      size: 60000000,
+      notes: List.generate(60, (i) => '• point $i').join('\n'),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          availableUpdateProvider.overrideWithBuild((_, _) => update),
+          clientIdentityProvider.overrideWithValue(
+            const ClientIdentity(clientName: 'OptiFin', deviceName: 'T', deviceId: 'd', version: '1.0.1'),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: Align(alignment: Alignment.topRight, child: UpdateButton()))),
+      ),
+    );
+    await tester.tap(find.byType(UpdateButton));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('La version 1.0.99 est disponible (60 Mo)'), findsOneWidget);
+    expect(find.textContaining('• point 0'), findsOneWidget);
+    expect(tester.getBottomLeft(find.byType(OFButton)).dy, lessThanOrEqualTo(568));
+    expect(tester.takeException(), isNull);
   });
 
   test('GitHub injoignable : une erreur, pas « à jour »', () async {

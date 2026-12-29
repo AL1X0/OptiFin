@@ -49,6 +49,36 @@ public static partial class AppUpdater
     [GeneratedRegex(@"(\d+\.\d+\.\d+)")]
     private static partial Regex VersionPattern();
 
+    /// <summary>Mise à jour trouvée et pas encore installée.</summary>
+    public static AppUpdate? Available { get; private set; }
+
+    /// <summary>Une mise à jour vient d'être trouvée (fil d'interface).</summary>
+    public static event Action? AvailableChanged;
+
+    private static void Found(AppUpdate? update) => Nav.Ui(() =>
+    {
+        if (Available?.Version == update?.Version) return;
+        Available = update;
+        AvailableChanged?.Invoke();
+    });
+
+    /// <summary>Outil de capture.</summary>
+    internal static void DevFound(AppUpdate update) => Found(update);
+
+    /// <summary>Nouveautés sans la mise en forme de GitHub (titres, gras, liens).</summary>
+    public static string? CleanNotes(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        var text = LinkPattern().Replace(notes.Replace("\r", ""), "$1").Replace("**", "").Replace("`", "");
+        var lines = text.Split('\n').Select(l => l.TrimEnd())
+            .Where(l => !l.StartsWith("Co-Authored-By:", StringComparison.OrdinalIgnoreCase) && !l.StartsWith("Claude-Session:", StringComparison.OrdinalIgnoreCase))
+            .Select(l => l.TrimStart('#').TrimStart() is var bare && (bare.StartsWith("- ") || bare.StartsWith("* ")) ? "•  " + bare[2..] : bare);
+        return string.Join("\n", lines).Trim() is { Length: > 0 } clean ? clean : null;
+    }
+
+    [GeneratedRegex(@"\[([^\]]+)\]\([^)]+\)")]
+    private static partial Regex LinkPattern();
+
     /// <summary>
     /// Version plus récente, ou null. <paramref name="required"/> : recherche demandée par
     /// l'utilisateur, un échec réseau lève une exception (« à jour » serait faux).
@@ -79,10 +109,11 @@ public static partial class AppUpdater
                     best = new AppUpdate(match.Value, new Uri(asset.GetProperty("browser_download_url").GetString()!),
                         asset.GetProperty("size").GetInt64(),
                         digest is not null && digest.StartsWith("sha256:", StringComparison.Ordinal) ? digest[7..] : null,
-                        release.TryGetProperty("body", out var body) ? body.GetString()?.Trim() : null);
+                        CleanNotes(release.TryGetProperty("body", out var body) ? body.GetString() : null));
                 }
             }
             if (best != null) AppLog.Info("update", $"Nouvelle version disponible : {best.Version} (installée : {AppServices.Version}, nouveautés : {best.Notes?.Length ?? 0} caractères)");
+            Found(best);
             return best;
         }
         catch (Exception e)
@@ -107,7 +138,7 @@ public static partial class AppUpdater
         return 0;
     }
 
-    public static async Task InstallAsync(AppUpdate update, IProgress<double> progress)
+    public static async Task InstallAsync(AppUpdate update, IProgress<double> progress, CancellationToken ct = default)
     {
         // L'installateur s'exécute tout seul : sans empreinte annoncée, rien ne garantit son contenu.
         if (update.Sha256 is not { } expected)
@@ -117,19 +148,23 @@ public static partial class AppUpdater
         var path = Path.Combine(dir, $"OptiFin-{update.Version}-setup.exe");
         try
         {
-            using (var response = await Http.GetAsync(update.Url, HttpCompletionOption.ResponseHeadersRead))
+            using (var response = await Http.GetAsync(update.Url, HttpCompletionOption.ResponseHeadersRead, ct))
             {
                 response.EnsureSuccessStatusCode();
                 var total = response.Content.Headers.ContentLength ?? update.Size;
-                await using var input = await response.Content.ReadAsStreamAsync();
+                await using var input = await response.Content.ReadAsStreamAsync(ct);
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
                 var buffer = new byte[1 << 16];
                 long done = 0;
                 int read;
                 var lastReport = Environment.TickCount64;
-                while ((read = await input.ReadAsync(buffer)) > 0)
+                // Réseau coupé en route : 30 s sans rien recevoir, et on le dit au lieu d'attendre sans fin.
+                using var stalled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                while (true)
                 {
-                    await output.WriteAsync(buffer.AsMemory(0, read));
+                    stalled.CancelAfter(TimeSpan.FromSeconds(30));
+                    if ((read = await input.ReadAsync(buffer, stalled.Token)) == 0) break;
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct);
                     done += read;
                     if (total > 0 && (Environment.TickCount64 - lastReport >= 100 || done >= total))
                     {
@@ -141,9 +176,10 @@ public static partial class AppUpdater
             // Verrou maintenu en lecture seule (FileShare.Read) entre hachage et exécution : aucune
             // écriture ni suppression possible entre-temps.
             await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
-            var actual = Convert.ToHexString(await SHA256.HashDataAsync(file));
+            var actual = Convert.ToHexString(await SHA256.HashDataAsync(file, ct));
             if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(L.T("Installateur corrompu (empreinte inattendue) : téléchargement annulé."));
+            ct.ThrowIfCancellationRequested();
             AppLog.Info("update", $"Installation de la version {update.Version}");
             Process.Start(new ProcessStartInfo(path, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS") { UseShellExecute = true });
             Environment.Exit(0);
@@ -156,63 +192,97 @@ public static partial class AppUpdater
     }
 }
 
-/// <summary>Fenêtre de mise à jour : version, taille, progression du téléchargement.</summary>
+/// <summary>Fenêtre de mise à jour : nouveautés, puis progression du téléchargement, qu'on peut annuler.</summary>
 public static class UpdateDialog
 {
+    private static bool _open;
+
     public static async Task ShowAsync(XamlRoot root, AppUpdate update)
     {
-        var text = new TextBlock
+        if (_open) return;
+        _open = true;
+        using var cts = new CancellationTokenSource();
+        try
         {
-            Text = L.F("Une nouvelle version est disponible ({0} Mo). OptiFin se fermera, s’installera puis se relancera tout seul.", update.Size / 1024 / 1024),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var bar = new ProgressBar { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
-        var panel = new StackPanel { Width = 420 };
-        panel.Children.Add(text);
-        if (!string.IsNullOrEmpty(update.Notes))
-        {
-            panel.Children.Add(new ScrollViewer
+            var text = new TextBlock
             {
-                MaxHeight = 220,
-                Margin = new Thickness(0, 12, 0, 0),
-                Content = new TextBlock { Text = update.Notes, TextWrapping = TextWrapping.Wrap, Opacity = 0.8 },
-            });
-        }
-        panel.Children.Add(bar);
-        var dialog = new ContentDialog
-        {
-            Title = $"OptiFin {update.Version}",
-            Content = panel,
-            PrimaryButtonText = L.T("Installer"),
-            CloseButtonText = L.T("Plus tard"),
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = root,
-            RequestedTheme = ElementTheme.Dark,
-        };
-        dialog.PrimaryButtonClick += async (_, args) =>
-        {
-            var deferral = args.GetDeferral();
-            args.Cancel = true;
-            dialog.IsPrimaryButtonEnabled = false;
-            bar.Visibility = Visibility.Visible;
-            try
+                Text = L.F("Une nouvelle version est disponible ({0} Mo). OptiFin se fermera, s’installera puis se relancera tout seul.", update.Size / 1024 / 1024),
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var bar = new ProgressBar { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 0) };
+            var panel = new StackPanel { Width = 440, Spacing = 14 };
+            if (!string.IsNullOrEmpty(update.Notes))
             {
-                await AppUpdater.InstallAsync(update, new Progress<double>(p =>
+                panel.Children.Add(new ScrollViewer
                 {
-                    bar.Value = p * 100;
-                    text.Text = L.F("Téléchargement… {0} %", (int)(p * 100));
-                }));
+                    MaxHeight = 260,
+                    Padding = new Thickness(0, 0, 14, 0),
+                    Content = new TextBlock { Text = update.Notes, TextWrapping = TextWrapping.Wrap, LineHeight = 21, Opacity = 0.9 },
+                });
             }
-            catch (Exception e)
+            panel.Children.Add(text);
+            panel.Children.Add(bar);
+            var dialog = new ContentDialog
             {
-                text.Text = e is InvalidOperationException ? e.Message : L.T("Téléchargement impossible. Réessayez plus tard.");
-                dialog.IsPrimaryButtonEnabled = true;
-            }
-            finally
+                Title = L.F("Nouveautés d’OptiFin {0}", update.Version),
+                Content = panel,
+                PrimaryButtonText = L.T("Installer"),
+                CloseButtonText = L.T("Plus tard"),
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = root,
+                RequestedTheme = ElementTheme.Dark,
+            };
+            dialog.PrimaryButtonClick += (sender, args) =>
             {
-                deferral.Complete();
+                // La fenêtre reste ouverte pendant le téléchargement (pas de report : « Annuler » doit répondre).
+                args.Cancel = true;
+                _ = InstallAsync();
+            };
+
+            async Task InstallAsync()
+            {
+                dialog.IsPrimaryButtonEnabled = false;
+                dialog.CloseButtonText = L.T("Annuler");
+                bar.Visibility = Visibility.Visible;
+                bar.IsIndeterminate = true;
+                bar.ShowError = false;
+                text.Text = L.T("Téléchargement…");
+                try
+                {
+                    await AppUpdater.InstallAsync(update, new Progress<double>(p =>
+                    {
+                        if (cts.IsCancellationRequested) return;
+                        bar.IsIndeterminate = false;
+                        bar.Value = p * 100;
+                        text.Text = p >= 1 ? L.T("Installation… OptiFin va se relancer.") : L.F("Téléchargement… {0} %", (int)(p * 100));
+                    }), cts.Token);
+                }
+                catch (Exception e)
+                {
+                    if (cts.IsCancellationRequested) return;
+                    AppLog.Warn("update", $"Mise à jour non installée : {e.Message}");
+                    text.Text = e switch
+                    {
+                        InvalidOperationException => e.Message,
+                        System.ComponentModel.Win32Exception => L.T("Windows n’a pas lancé l’installation. Réessayez, ou téléchargez OptiFin sur sa page GitHub."),
+                        _ => L.T("Téléchargement impossible. Réessayez plus tard."),
+                    };
+                    bar.IsIndeterminate = false;
+                    bar.ShowError = true;
+                    dialog.PrimaryButtonText = L.T("Réessayer");
+                    dialog.CloseButtonText = L.T("Plus tard");
+                    dialog.IsPrimaryButtonEnabled = true;
+                }
             }
-        };
-        await dialog.ShowAsync();
+
+            await dialog.ShowAsync();
+            cts.Cancel();
+            AppServices.Settings.PostponedUpdate = update.Version;
+            AppServices.SaveSettings();
+        }
+        finally
+        {
+            _open = false;
+        }
     }
 }

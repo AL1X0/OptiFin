@@ -94,8 +94,8 @@ class JellyfinClient(
         throw ApiException(ApiErrorKind.Unexpected, "Réponse illisible : ${e.message}")
     }
 
-    /** Envoie la requête et renvoie le corps (vide si aucun). */
-    suspend fun send(method: String, path: String, query: Query, body: RequestBody?): String {
+    /** Envoie la requête et renvoie le corps (vide si aucun). [patient] : recherche faite par un greffon, plus longue. */
+    suspend fun send(method: String, path: String, query: Query, body: RequestBody?, patient: Boolean = false): String {
         val url = resolve(path, query)
         val request = Request.Builder()
             .url(url)
@@ -105,7 +105,7 @@ class JellyfinClient(
             .build()
         val started = System.currentTimeMillis()
         val response = try {
-            http.newCall(request).await()
+            (if (patient) patientHttp else http).newCall(request).await()
         } catch (e: IOException) {
             AppLog.w("http", "$method ${url.encodedPath} : ${e.message}")
             throw ApiException.from(e)
@@ -127,6 +127,8 @@ class JellyfinClient(
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
+
+        private val patientHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(90, TimeUnit.SECONDS).build() }
 
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private val EMPTY_BODY = ByteArray(0).toRequestBody(null)

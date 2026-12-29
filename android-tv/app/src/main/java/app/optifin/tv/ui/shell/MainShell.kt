@@ -30,12 +30,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.runtime.Composable
@@ -66,6 +69,8 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.rememberDrawerState
 import app.optifin.tv.AppServices
 import app.optifin.tv.R
+import app.optifin.tv.Requests
+import app.optifin.tv.core.update.AppUpdater
 import app.optifin.tv.ui.components.Avatar
 import app.optifin.tv.ui.details.DetailsScreen
 import app.optifin.tv.ui.details.PersonScreen
@@ -90,12 +95,15 @@ object Screens {
     const val LIBRARY = "library/{id}"
     const val DETAILS = "details/{id}"
     const val PERSON = "person/{id}"
+    const val REQUESTS = "requests"
+    const val REQUEST_PAGE = "request/{page}"
     const val PARTY = "party"
     const val ACCOUNT = "account"
     const val SETTINGS = "settings"
     const val LOGS = "logs"
     fun library(id: String) = "library/$id"
     fun details(id: String) = "details/$id"
+    fun requestPage(page: String) = "request/${android.net.Uri.encode(page)}"
     fun person(id: String) = "person/$id"
 }
 
@@ -110,6 +118,12 @@ class AppNav(
     fun details(id: String) = nav.navigate(Screens.details(id))
     fun person(id: String) = nav.navigate(Screens.person(id))
     fun library(id: String) = nav.navigate(Screens.library(id))
+    fun requestPage(page: String) = nav.navigate(Screens.requestPage(page))
+
+    /** Onglet « Demande », depuis une de ses pages. */
+    fun requests() {
+        if (!nav.popBackStack(Screens.REQUESTS, inclusive = false)) section(Screens.REQUESTS)
+    }
     fun logs() = nav.navigate(Screens.LOGS)
     fun back() = nav.popBackStack()
     fun section(route: String) {
@@ -123,7 +137,7 @@ class AppNav(
 
 private data class DrawerEntry(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
-private val entries = listOf(
+private val baseEntries = listOf(
     DrawerEntry(Screens.SEARCH, L.t("Recherche"), Icons.Outlined.Search, Icons.Rounded.Search),
     DrawerEntry(Screens.HOME, L.t("Accueil"), Icons.Outlined.Home, Icons.Rounded.Home),
     DrawerEntry(Screens.LIBRARIES, L.t("Bibliothèques"), Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
@@ -146,11 +160,27 @@ fun MainShell(launchItem: MutableStateFlow<String?>, onPlay: (String, Boolean, S
     val session by AppServices.session.collectAsState()
     val pending by launchItem.collectAsState()
 
-    // Mise à jour publiée : annonce discrète au démarrage.
+    // Mise à jour publiée : annoncée une fois, puis entrée « Mise à jour » en bas du menu. Revérifiée toutes les six heures.
     LaunchedEffect(Unit) {
-        runCatching { app.optifin.tv.core.update.AppUpdater.check() }.getOrNull()?.let {
-            AppServices.notice(L.f("OptiFin TV {0} est disponible : Réglages › Rechercher une mise à jour", it.version))
+        while (true) {
+            val before = AppUpdater.available.value
+            val found = try {
+                AppUpdater.check()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (found != null && found.version != before?.version) AppServices.notice(L.f("OptiFin TV {0} est disponible : menu › Mise à jour", found.version))
+            delay(6 * 60 * 60 * 1000L)
         }
+    }
+    var updating by remember { mutableStateOf(false) }
+    val requestsTab by Requests.tab.collectAsState()
+
+    // Greffon retiré du serveur (ou autre compte) : la page « Demande » n'a plus rien à montrer.
+    LaunchedEffect(requestsTab == null, route) {
+        if (requestsTab == null && (route == Screens.REQUESTS || route == Screens.REQUEST_PAGE)) appNav.section(Screens.HOME)
     }
 
     LaunchedEffect(pending) {
@@ -192,7 +222,7 @@ fun MainShell(launchItem: MutableStateFlow<String?>, onPlay: (String, Boolean, S
         drawerState = drawer,
         scrimBrush = SolidColor(Color(0x66000000)),
         drawerContent = { value ->
-            DrawerContent(value, route, session?.account?.userName ?: "", appNav, drawer, menuAllowed, activeEntry)
+            DrawerContent(value, route, session?.account?.userName ?: "", appNav, drawer, menuAllowed, activeEntry) { updating = true }
         },
     ) {
         Box(Modifier.fillMaxSize().onFocusChanged { pageHasFocus = it.hasFocus }.focusRequester(pageFocus).focusRestorer()) {
@@ -209,6 +239,10 @@ fun MainShell(launchItem: MutableStateFlow<String?>, onPlay: (String, Boolean, S
                 composable(Screens.PERSON, listOf(navArgument("id") { type = NavType.StringType })) {
                     PersonScreen(it.arguments!!.getString("id")!!, appNav)
                 }
+                composable(Screens.REQUESTS) { app.optifin.tv.ui.requests.RequestsScreen(appNav) }
+                composable(Screens.REQUEST_PAGE, listOf(navArgument("page") { type = NavType.StringType })) {
+                    app.optifin.tv.ui.requests.RequestsPageScreen(it.arguments!!.getString("page")!!, appNav)
+                }
                 composable(Screens.PARTY) { PartyScreen(appNav) }
                 composable(Screens.ACCOUNT) { AccountScreen(appNav) }
                 composable(Screens.SETTINGS) { SettingsScreen(appNav) }
@@ -216,6 +250,7 @@ fun MainShell(launchItem: MutableStateFlow<String?>, onPlay: (String, Boolean, S
             }
         }
     }
+    if (updating) app.optifin.tv.ui.settings.UpdateDialog { updating = false }
 }
 
 @Composable
@@ -227,13 +262,23 @@ private fun NavigationDrawerScope.DrawerContent(
     drawer: DrawerState,
     menuAllowed: State<Boolean>,
     activeEntry: FocusRequester,
+    onUpdate: () -> Unit,
 ) {
+    val requests by Requests.tab.collectAsState()
+    val news by Requests.news.collectAsState()
+    val update by AppUpdater.available.collectAsState()
+    // « Demande » après « Bibliothèques », seulement si le serveur a le greffon.
+    val entries = remember(requests) {
+        val tab = requests ?: return@remember baseEntries
+        baseEntries.flatMap { e -> if (e.route == Screens.LIBRARIES) listOf(e, DrawerEntry(Screens.REQUESTS, tab.label, Icons.Outlined.PlaylistAdd, Icons.Rounded.PlaylistAdd)) else listOf(e) }
+    }
     val open = value == DrawerValue.Open
     val session = AppServices.session.value
     // ◀ ouvre le menu sur la page active (Accueil depuis une page hors menu), pas sur l'entrée la plus
     // proche : menu fermé, c'est la seule qui peut recevoir le focus.
     val activeRoute = when (route) {
         Screens.LIBRARY -> Screens.LIBRARIES
+        Screens.REQUEST_PAGE -> Screens.REQUESTS
         Screens.LOGS -> Screens.SETTINGS
         Screens.ACCOUNT, Screens.SETTINGS -> route
         else -> entries.firstOrNull { it.route == route }?.route ?: Screens.HOME
@@ -255,14 +300,20 @@ private fun NavigationDrawerScope.DrawerContent(
             if (open) Image(painterResource(R.drawable.logo_full), null, modifier = Modifier.padding(start = 14.dp).size(28.dp))
             Spacer(Modifier.weight(1f))
             for (entry in entries) {
-                val selected = route == entry.route || (entry.route == Screens.LIBRARIES && route == Screens.LIBRARY)
+                val selected = route == entry.route || (entry.route == Screens.LIBRARIES && route == Screens.LIBRARY) || (entry.route == Screens.REQUESTS && route == Screens.REQUEST_PAGE)
+                val count = if (entry.route == Screens.REQUESTS) news else 0
                 NavigationDrawerItem(
                     modifier = Modifier.activeFocus(entry.route),
                     selected = selected,
                     onClick = { nav.section(entry.route) },
-                    leadingContent = { Icon(if (selected) entry.selectedIcon else entry.icon, null) },
+                    leadingContent = {
+                        Box {
+                            Icon(if (selected) entry.selectedIcon else entry.icon, null)
+                            if (count > 0) Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).size(9.dp).background(OF.Accent, androidx.compose.foundation.shape.CircleShape))
+                        }
+                    },
                     colors = drawerColors(),
-                ) { Text(entry.label) }
+                ) { Text(if (count > 0) "${entry.label} · $count" else entry.label) }
             }
             NavigationDrawerItem(
                 modifier = Modifier.activeFocus(Screens.ACCOUNT).alpha(if (open) 1f else 0.7f),
@@ -281,6 +332,15 @@ private fun NavigationDrawerScope.DrawerContent(
                 leadingContent = { Icon(if (route == Screens.SETTINGS) Icons.Rounded.Settings else Icons.Outlined.Settings, null) },
                 colors = drawerColors(),
             ) { Text(L.t("Réglages")) }
+            update?.let {
+                NavigationDrawerItem(
+                    modifier = Modifier.activeFocus("update"),
+                    selected = false,
+                    onClick = onUpdate,
+                    leadingContent = { Icon(Icons.Rounded.SystemUpdate, null, tint = OF.Accent) },
+                    colors = drawerColors(),
+                ) { Text(L.f("Mise à jour {0}", it.version)) }
+            }
             Spacer(Modifier.weight(1.4f))
         }
     }
