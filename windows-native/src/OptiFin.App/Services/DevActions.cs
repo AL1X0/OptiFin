@@ -109,6 +109,19 @@ public static class DevActions
             case "telecharger" when AppServices.Media is { } media:
                 AppServices.Downloads.Enqueue(await media.ItemRawAsync(arg));
                 break;
+            case "demande":
+                // Onglet « Demande » (greffon simulé par le serveur de démonstration) : page ouverte, ou rubrique sans argument.
+                for (var i = 0; i < 50 && RequestsService.Current?.Tab is null; i++) await Task.Delay(100);
+                if (RequestsService.Current is { } requests)
+                    await requests.RunAsync(new OptiFin.Core.Requests.OpenPageAction(arg.Length > 0 ? arg : requests.Tab?.Pages[0].Page ?? "discover"));
+                break;
+            case "demanderecherche" when Nav.ContentFrame?.Content is RequestsPage requestsPage:
+                requestsPage.DevSearch(arg);
+                break;
+            case "maj" when Nav.ContentFrame?.XamlRoot is { } updateRoot:
+                AppUpdater.DevFound(new AppUpdate("9.9.9", new Uri("https://localhost/x.exe"), 80L << 20, null, AppUpdater.CleanNotes("## 9.9.9\n\n- **Onglet Demande**\n- Bouton de [mise à jour](https://x.fr)")));
+                if (arg == "fenetre" && AppUpdater.Available is { } fake) _ = UpdateDialog.ShowAsync(updateRoot, fake);
+                break;
             case "telechargements":
                 Nav.Section(typeof(DownloadsPage));
                 break;

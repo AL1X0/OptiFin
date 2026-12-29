@@ -32,6 +32,12 @@ public sealed class AppSettings
     /// <summary>Résultat du dernier essai de décodage WebP sur ce PC (null : pas encore essayé).</summary>
     public bool? WebpDecodes { get; set; }
 
+    /// <summary>Dernière nouvelle de l'onglet « Demande » annoncée, par compte.</summary>
+    public Dictionary<string, string> RequestsNews { get; set; } = [];
+
+    /// <summary>Mise à jour remise à plus tard : le bouton de la barre reste, la fenêtre ne s'ouvre plus d'elle-même.</summary>
+    public string? PostponedUpdate { get; set; }
+
     public static string Label(SubtitleMode m) => m switch
     {
         SubtitleMode.Server => L.T("Réglage du serveur"),

@@ -44,6 +44,7 @@ public sealed partial class ShellPage : Page
         AddTab(L.T("Accueil"), "\uE80F", typeof(HomePage));
         AddTab(L.T("Bibliothèques"), "\uE8F1", typeof(LibrariesPage));
         AddTab(L.T("Téléchargements"), "\uE896", typeof(DownloadsPage));
+        SetupUpdate();
         ProfileButton.Flyout = ProfileMenu();
         SetupSearch();
         PartyButton.Flyout = new Flyout
@@ -70,6 +71,7 @@ public sealed partial class ShellPage : Page
             Nav.ContentNavigated += UpdateBackButton;
             Nav.Scrolled -= OnScrolled;
             Nav.Scrolled += OnScrolled;
+            StartRequests();
             // La barre du haut sert de barre de titre : seule la zone vide déplace la fenêtre.
             Nav.Window.UseTitleBar(DragArea);
             UpdateCaptionInset();
@@ -82,6 +84,9 @@ public sealed partial class ShellPage : Page
             WatchParty.Notice -= ShowNotice;
             MediaActions.Notice -= ShowActionNotice;
             MediaActions.SelectionChanged -= UpdateSelectionBar;
+            _requests?.Dispose();
+            _requests = null;
+            AppUpdater.AvailableChanged -= UpdateUpdateButton;
             MediaActions.EndSelection();
             if (ReferenceEquals(Nav.ContentFrame, ContentFrame)) Nav.Window.UseTitleBar(null);
         };
@@ -98,21 +103,15 @@ public sealed partial class ShellPage : Page
                 SearchInput.Text = "";
                 _leavingSearch = false;
             }
-            // Fiche, bibliothèque… : la rubrique d'origine reste en surbrillance.
-            if (_tabs.Any(t => t.Page == e.SourcePageType) || e.SourcePageType == typeof(SearchPage))
+            // Fiche, bibliothèque… : la rubrique d'origine reste en surbrillance. Les réglages n'en ont pas.
+            if (_tabs.Any(t => t.Page == e.SourcePageType) || e.SourcePageType == typeof(SearchPage) || e.SourcePageType == typeof(SettingsPage))
                 foreach (var (tab, page) in _tabs) tab.Selected = page == e.SourcePageType;
         };
-        SizeChanged += (_, e) =>
-        {
-            // Fenêtre étroite : nom du serveur masqué, puis rubriques réduites à leur icône.
-            var compact = e.NewSize.Width < 1100;
-            ServerName.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            SearchBox.Width = e.NewSize.Width < 1100 ? 200 : 280;
-            PartyLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            UserName.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            foreach (var (tab, _) in _tabs) tab.Compact = e.NewSize.Width < 860;
-            UpdateCaptionInset();
-        };
+        SizeChanged += (_, _) => FitBar();
+        // Les rubriques et le bouton retour changent de largeur : la barre se réajuste.
+        Tabs.SizeChanged += (_, _) => FitBar();
+        BackButton.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => FitBar());
+        UpdateButton.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => FitBar());
 
         // Raccourcis sans info-bulle « Ctrl+F » qui surgissait au survol de la page.
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
@@ -139,12 +138,119 @@ public sealed partial class ShellPage : Page
         return a;
     }
 
-    private void AddTab(string label, string glyph, Type page)
+    private NavTab AddTab(string label, string glyph, Type page, int at = -1)
     {
         var tab = new NavTab(label, glyph);
         tab.Activated += () => Nav.Section(page);
-        Tabs.Children.Add(tab);
-        _tabs.Add((tab, page));
+        if (at < 0) at = _tabs.Count;
+        Tabs.Children.Insert(at, tab);
+        _tabs.Insert(at, (tab, page));
+        return tab;
+    }
+
+    // ------------------------------------------------------------ Place dans la barre
+
+    private bool _compactTabs;
+    private bool _searching;
+
+    /// <summary>
+    /// Fenêtre étroite : le nom du serveur, celui du compte et « Soirée » s'effacent, la recherche se resserre,
+    /// puis les rubriques se réduisent à leur icône si elles ne tiennent toujours pas.
+    /// </summary>
+    private void FitBar()
+    {
+        var width = ActualWidth;
+        if (width <= 0) return;
+        UpdateCaptionInset();
+        var compact = width < 1180;
+        ServerName.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        PartyLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        UserName.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        // Largeur des rubriques avec leur nom, mesurée une fois affichées ainsi.
+        if (!_compactTabs && Tabs.ActualWidth > 0) _fullTabs = Tabs.ActualWidth;
+        // Logo, soirée, compte, marges, boutons de la fenêtre.
+        var around = (compact ? 62 : 300) + (compact ? 52 : 110) + (compact ? 72 : 170) + 110 + CaptionColumn.Width.Value
+            + (BackButton.Visibility == Visibility.Visible ? 48 : 0) + (UpdateButton.Visibility == Visibility.Visible ? 56 : 0);
+        var free = width - around - _fullTabs;
+        var room = free < 170;
+        if (room != _compactTabs)
+        {
+            _compactTabs = room;
+            foreach (var (tab, _) in _tabs) tab.Compact = room;
+        }
+        if (room) free += _fullTabs - _tabs.Count * 54;
+        SearchBox.Width = Math.Clamp(free, 170, _searching ? 360 : 290);
+        SearchInput.PlaceholderText = SearchBox.Width < 280 ? L.T("Rechercher…") : L.T("Rechercher un titre, une personne…");
+    }
+
+    private double _fullTabs;
+
+    // ------------------------------------------------------------ Demande (greffon AskFin)
+
+    private RequestsService? _requests;
+    private NavTab? _requestsTab;
+
+    private void StartRequests()
+    {
+        if (_requests != null) return;
+        _requests = RequestsService.Start();
+        SetupRequests();
+    }
+
+    private void SetupRequests()
+    {
+        if (_requests is not { } requests) return;
+        requests.Notice += (text, glyph, action) => ShowNotice(text, glyph, action);
+        requests.TabChanged += UpdateRequestsTab;
+        requests.NewsChanged += UpdateRequestsTab;
+    }
+
+    /// <summary>Onglet entre « Bibliothèques » et « Téléchargements », seulement si le serveur a le greffon.</summary>
+    private void UpdateRequestsTab()
+    {
+        if (_requests is not { } requests) return;
+        if (_requestsTab != null && (requests.Tab is null || _requestsTab.Label != requests.TabName))
+        {
+            Tabs.Children.Remove(_requestsTab);
+            _tabs.RemoveAll(t => ReferenceEquals(t.Tab, _requestsTab));
+            _requestsTab = null;
+            if (requests.Tab is null && ContentFrame.Content is RequestsPage) Nav.Section(typeof(HomePage));
+        }
+        if (requests.Tab is null) return;
+        if (_requestsTab is null)
+        {
+            _requestsTab = AddTab(requests.TabName, "\uE710", typeof(RequestsPage), at: 2);
+            _requestsTab.Compact = _compactTabs;
+            _requestsTab.Selected = ContentFrame.Content is RequestsPage;
+            // Un nom de plus dans la barre : la place est à recompter avec les noms affichés.
+            if (_compactTabs)
+            {
+                _compactTabs = false;
+                foreach (var (tab, _) in _tabs) tab.Compact = false;
+            }
+        }
+        _requestsTab.Badge = requests.News;
+    }
+
+    // ------------------------------------------------------------ Mise à jour
+
+    private void SetupUpdate()
+    {
+        AppUpdater.AvailableChanged += UpdateUpdateButton;
+        UpdateButton.Click += (_, _) =>
+        {
+            if (AppUpdater.Available is { } update && XamlRoot is { } root) _ = UpdateDialog.ShowAsync(root, update);
+        };
+        UpdateUpdateButton();
+    }
+
+    private void UpdateUpdateButton()
+    {
+        UpdateButton.Visibility = AppUpdater.Available is null ? Visibility.Collapsed : Visibility.Visible;
+        if (AppUpdater.Available is not { } update) return;
+        var text = L.F("Mise à jour {0} disponible", update.Version);
+        ToolTipService.SetToolTip(UpdateButton, text);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpdateButton, text);
     }
 
     /// <summary>Menu du profil : réglages, autres comptes enregistrés (bascule rapide), ajout, déconnexion.</summary>
@@ -206,8 +312,8 @@ public sealed partial class ShellPage : Page
             }
             (ContentFrame.Content as SearchPage)?.SetQuery(text);
         };
-        SearchInput.GotFocus += (_, _) => SearchBox.Width = Math.Max(SearchBox.Width, ActualWidth < 1100 ? 260 : 360);
-        SearchInput.LostFocus += (_, _) => SearchBox.Width = ActualWidth < 1100 ? 200 : 280;
+        SearchInput.GotFocus += (_, _) => { _searching = true; FitBar(); };
+        SearchInput.LostFocus += (_, _) => { _searching = false; FitBar(); };
         SearchInput.KeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Escape) return;
@@ -290,7 +396,9 @@ public sealed partial class ShellPage : Page
     private static readonly SolidColorBrush NoticeBg = new(Windows.UI.Color.FromArgb(0xF2, 0x1C, 0x1C, 0x20));
     private static readonly SolidColorBrush NoticeStroke = new(Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
 
-    private void ShowNotice(string text, string glyph)
+    private void ShowNotice(string text, string glyph) => ShowNotice(text, glyph, null);
+
+    private void ShowNotice(string text, string glyph, Action? action)
     {
         var notice = new Border
         {
@@ -299,7 +407,7 @@ public sealed partial class ShellPage : Page
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(14, 10, 16, 10),
-            MaxWidth = 380,
+            MaxWidth = 440,
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -311,9 +419,19 @@ public sealed partial class ShellPage : Page
                 },
             },
         };
+        if (action != null)
+        {
+            var see = new HyperlinkButton { Content = L.T("Voir"), Padding = new Thickness(8, 2, 8, 2), Foreground = Ui.Res("OFAccentBrush") };
+            see.Click += (_, _) =>
+            {
+                Notices.Children.Remove(notice);
+                action();
+            };
+            ((StackPanel)notice.Child).Children.Add(see);
+        }
         Notices.Children.Add(notice);
         while (Notices.Children.Count > 3) Notices.Children.RemoveAt(0);
-        Ui.After(TimeSpan.FromSeconds(4), () => Notices.Children.Remove(notice));
+        Ui.After(TimeSpan.FromSeconds(action is null ? 4 : 9), () => Notices.Children.Remove(notice));
     }
 
     private void UpdateBackButton() =>
@@ -346,9 +464,16 @@ public sealed partial class NavTab : Grid
 
     public event Action? Activated;
 
-    public NavTab(string label, string glyph)
+    public string Label { get; }
+
+    private readonly Border _badge;
+    private readonly TextBlock _badgeText;
+
+    /// <param name="large">Rubrique au sein d'une page : nom plus grand.</param>
+    public NavTab(string label, string glyph, bool large = false)
     {
-        Height = 40;
+        Label = label;
+        Height = large ? 48 : 40;
         IsTabStop = true;
         UseSystemFocusVisuals = true;
         CornerRadius = new CornerRadius(20);
@@ -362,9 +487,16 @@ public sealed partial class NavTab : Grid
         Children.Add(_pill);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 16, 0) };
         _icon = new FontIcon { Glyph = glyph, FontSize = 15, Visibility = Visibility.Collapsed };
-        _label = new TextBlock { Text = label, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        _label = new TextBlock { Text = label, FontSize = large ? 20 : 15, VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(_icon);
         row.Children.Add(_label);
+        _badgeText = new TextBlock { FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = Ui.BlackBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _badge = new Border
+        {
+            MinWidth = 18, Height = 18, CornerRadius = new CornerRadius(9), Padding = new Thickness(5, 0, 5, 1), Background = Ui.Res("OFAccentBrush"),
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, Child = _badgeText,
+        };
+        row.Children.Add(_badge);
         Children.Add(row);
         _indicator = new Border
         {
@@ -398,6 +530,18 @@ public sealed partial class NavTab : Grid
         {
             _selected = value;
             Refresh();
+        }
+    }
+
+    /// <summary>Nombre de nouveautés, effacé à zéro.</summary>
+    public int Badge
+    {
+        set
+        {
+            _badge.Visibility = value > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _badgeText.Text = value > 99 ? "99+" : value.ToString();
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this,
+                value > 0 ? $"{Label}, {L.Count(value, "{0} nouveauté", "{0} nouveautés")}" : Label);
         }
     }
 

@@ -29,22 +29,25 @@ public sealed record ClientIdentity(string ClientName, string DeviceName, string
 /// </summary>
 public sealed class JellyfinClient
 {
-    private static readonly HttpClient Shared = CreateHttp();
+    private static readonly SocketsHttpHandler Handler = CreateHandler();
+    private static readonly HttpClient Shared = new(Handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient Patient = new(Handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(90) };
     private static readonly MediaTypeWithQualityHeaderValue AcceptJson = new("application/json");
 
     public static HttpClient SharedHttp => Shared;
 
-    private static HttpClient CreateHttp()
+    private static SocketsHttpHandler CreateHandler() => new()
     {
-        var handler = new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            AutomaticDecompression = System.Net.DecompressionMethods.All,
-            ConnectTimeout = TimeSpan.FromSeconds(10),
-            EnableMultipleHttp2Connections = true,
-        };
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
-    }
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        EnableMultipleHttp2Connections = true,
+    };
+
+    private HttpClient _http = Shared;
+
+    /// <summary>Même session, réponses attendues plus longtemps (recherches faites par un greffon du serveur).</summary>
+    public JellyfinClient WithPatience() => new(BaseUrl, Identity, _token) { OnUnauthorized = OnUnauthorized, _http = Patient };
 
     public JellyfinClient(Uri baseUrl, ClientIdentity identity, Func<string?>? token = null)
     {
@@ -163,7 +166,7 @@ public sealed class JellyfinClient
         var started = Environment.TickCount64;
         try
         {
-            response = await Shared.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {

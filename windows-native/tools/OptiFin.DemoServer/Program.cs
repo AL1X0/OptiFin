@@ -65,6 +65,7 @@ static void Handle(HttpListenerContext context, Catalog catalog)
             "Users/Public" => new JsonArray(User("u1", "Léa"), User("u2", "Hugo"), User("u3", "Enfants")),
             "QuickConnect/Enabled" => JsonValue.Create(true),
             "Users/AuthenticateByName" => new JsonObject { ["User"] = User("u1", "Léa"), ["AccessToken"] = "demo-token" },
+            _ when path.StartsWith("AskFin/App") => AskFin.Answer(path, request.Url.Query, request.HttpMethod),
             _ when path.EndsWith("/Views") => catalog.Result(catalog.Views),
             _ when path.EndsWith("/Items/Resume") => catalog.Result(catalog.Resume()),
             _ when path.EndsWith("/Items/Latest") => new JsonArray([.. catalog.Latest(q["ParentId"]).Select(i => (JsonNode?)i.DeepClone())]),
