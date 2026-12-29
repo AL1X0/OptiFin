@@ -6,7 +6,7 @@ EXE=out/x64/OptiFin.exe
 DATA="$LOCALAPPDATA/OptiFin"
 OUT="$PWD/out/visite"; mkdir -p "$OUT"
 powershell -NoProfile -Command "Set-Culture fr-FR; Set-WinUILanguageOverride fr-FR" || true
-export OPTIFIN_LANG=fr OPTIFIN_CAPTURE_IMAGES=1
+export OPTIFIN_LANGUAGE=fr OPTIFIN_CAPTURE_IMAGES=1
 dotnet build tools/OptiFin.DemoServer -c Release -v q -nologo
 dotnet run --no-build -c Release --project tools/OptiFin.DemoServer -- 8097 > "$OUT/serveur.log" 2>&1 &
 for _ in $(seq 60); do curl -s -m 1 http://localhost:8097/System/Info/Public >/dev/null && break; sleep 0.5; done
