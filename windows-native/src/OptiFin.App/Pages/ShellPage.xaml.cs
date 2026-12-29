@@ -109,7 +109,7 @@ public sealed partial class ShellPage : Page
         };
         SizeChanged += (_, _) => FitBar();
         // Les rubriques et le bouton retour changent de largeur : la barre se réajuste.
-        Tabs.SizeChanged += (_, _) => FitBar();
+        foreach (var part in new FrameworkElement[] { Tabs, Brand, PartyButton, ProfileButton }) part.SizeChanged += (_, _) => FitBar();
         BackButton.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => FitBar());
         UpdateButton.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => FitBar());
 
@@ -150,7 +150,6 @@ public sealed partial class ShellPage : Page
 
     // ------------------------------------------------------------ Place dans la barre
 
-    private bool _compactTabs;
     private bool _searching;
 
     /// <summary>
@@ -166,24 +165,18 @@ public sealed partial class ShellPage : Page
         ServerName.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PartyLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         UserName.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        // Largeur des rubriques avec leur nom, mesurée une fois affichées ainsi.
-        if (!_compactTabs && Tabs.ActualWidth > 0) _fullTabs = Tabs.ActualWidth;
-        // Logo, soirée, compte, marges, boutons de la fenêtre.
-        var around = (compact ? 62 : 300) + (compact ? 52 : 110) + (compact ? 72 : 170) + 110 + CaptionColumn.Width.Value
-            + (BackButton.Visibility == Visibility.Visible ? 48 : 0) + (UpdateButton.Visibility == Visibility.Visible ? 56 : 0);
-        var free = width - around - _fullTabs;
+        // Place prise par le reste, telle qu'affichée (la barre se réajuste dès que l'un d'eux change de largeur).
+        static double Taken(FrameworkElement e) => e.Visibility == Visibility.Visible ? e.ActualWidth + e.Margin.Left + e.Margin.Right + 8 : 0;
+        var around = 20 + 24 + Taken(BackButton) + Taken(Brand) + Taken(UpdateButton) + Taken(PartyButton) + Taken(ProfileButton) + CaptionColumn.Width.Value;
+        var gaps = 4 * (_tabs.Count - 1);
+        // Un peu de vide pour déplacer la fenêtre, et la recherche doit rester lisible.
+        var free = width - around - 60 - _tabs.Sum(t => t.Tab.FullWidth) - gaps;
         var room = free < 170;
-        if (room != _compactTabs)
-        {
-            _compactTabs = room;
-            foreach (var (tab, _) in _tabs) tab.Compact = room;
-        }
-        if (room) free += _fullTabs - _tabs.Count * 54;
+        foreach (var (tab, _) in _tabs) tab.Compact = room;
+        if (room) free = width - around - 60 - _tabs.Sum(t => t.Tab.CompactWidth) - gaps;
         SearchBox.Width = Math.Clamp(free, 170, _searching ? 360 : 290);
         SearchInput.PlaceholderText = SearchBox.Width < 280 ? L.T("Rechercher…") : L.T("Rechercher un titre, une personne…");
     }
-
-    private double _fullTabs;
 
     // ------------------------------------------------------------ Demande (greffon AskFin)
 
@@ -544,6 +537,27 @@ public sealed partial class NavTab : Grid
                 value > 0 ? $"{Label}, {L.Count(value, "{0} nouveauté", "{0} nouveautés")}" : Label);
         }
     }
+
+    private double _labelWidth;
+
+    /// <summary>Largeur avec le nom (en gras, comme une fois choisie), même quand seule l'icône est affichée.</summary>
+    public double FullWidth
+    {
+        get
+        {
+            if (_labelWidth == 0)
+            {
+                var probe = new TextBlock { Text = Label, FontSize = _label.FontSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+                probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                _labelWidth = probe.DesiredSize.Width;
+            }
+            return _labelWidth + 32 + BadgeWidth;
+        }
+    }
+
+    public double CompactWidth => 15 + 32 + BadgeWidth;
+
+    private double BadgeWidth => _badge.Visibility == Visibility.Visible ? 30 : 0;
 
     public bool Compact
     {
