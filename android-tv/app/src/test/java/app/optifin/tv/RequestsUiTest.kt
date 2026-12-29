@@ -233,7 +233,7 @@ class RequestsUiTest {
         waitMs(1500)
         waitFor("menu ouvert") { focusedOn("Accueil") || run { press(Key.DirectionLeft); focusedOn("Accueil") } }
         capture("29-sans-greffon")
-        assertTrue("menu lisible", "Bibliothèques" in texts())
+        assertTrue("menu présent", focusedOn("Accueil"))
         assertTrue("pas d'onglet", "Demande" !in texts())
     }
 

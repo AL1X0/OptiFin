@@ -140,13 +140,15 @@ fun RequestsScreen(nav: AppNav) {
     val news by Requests.news.collectAsState()
     val current = tab ?: return
     val page = (current.pages.firstOrNull { it.page == chosen } ?: current.pages.first()).page
+    val selected = remember(page) { FocusRequester() }
     androidx.compose.runtime.key(page) {
-        RequestsPage(page, nav, head = {
+        RequestsPage(page, nav, selected, head = {
             if (current.pages.size > 1) {
-                Row(Modifier.padding(horizontal = OF.Gutter).focusRestorer(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // ▲ depuis la page revient sur la rubrique affichée, pas sur la plus proche.
+                Row(Modifier.padding(start = OF.Gutter - 18.dp).focusRestorer(selected), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (s in current.pages) {
                         val label = if (s.news && news > 0) "${s.title} · $news" else s.title
-                        TvButton(label, { Requests.section.value = s.page }, primary = s.page == page)
+                        SectionTab(label, s.page == page, if (s.page == page) Modifier.focusRequester(selected) else Modifier) { Requests.section.value = s.page }
                     }
                 }
             }
@@ -154,9 +156,28 @@ fun RequestsScreen(nav: AppNav) {
     }
 }
 
+/** Rubrique : soulignée quand elle est affichée, sur fond blanc quand la télécommande est dessus. */
+@Composable
+private fun SectionTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    androidx.tv.material3.Surface(
+        onClick = onClick, modifier = modifier,
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(CircleShape),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = if (selected) OF.TextPrimary else OF.TextSecondary,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+    ) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.titleLarge)
+            Box(Modifier.width(22.dp).height(3.dp).clip(CircleShape).background(if (selected) OF.Accent else Color.Transparent))
+        }
+    }
+}
+
 /** Page ouverte depuis l'onglet (fiche d'un titre, suite d'une rangée…). */
 @Composable
-fun RequestsPageScreen(page: String, nav: AppNav) = RequestsPage(page, nav, head = null)
+fun RequestsPageScreen(page: String, nav: AppNav) = RequestsPage(page, nav, null, head = null)
 
 /** Exécute les actions du greffon ; une demande de confirmation ou une adresse s'affiche en fenêtre. */
 @Stable
@@ -194,7 +215,7 @@ private class ActionRunner(private val nav: AppNav, private val scope: Coroutine
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RequestsPage(page: String, nav: AppNav, head: (@Composable () -> Unit)?) {
+private fun RequestsPage(page: String, nav: AppNav, headFocus: FocusRequester?, head: (@Composable () -> Unit)?) {
     val state = remember(page) { Requests.state(page) }
     var data by remember(page) { mutableStateOf(state.data) }
     var error by remember(page) { mutableStateOf<String?>(null) }
@@ -273,7 +294,8 @@ private fun RequestsPage(page: String, nav: AppNav, head: (@Composable () -> Uni
     LaunchedEffect(page, ready) {
         if (!ready) return@LaunchedEffect
         delay(60)
-        runCatching { start.requestFocus() }
+        val several = (Requests.tab.value?.pages?.size ?: 0) > 1
+        runCatching { (headFocus?.takeIf { several } ?: start).requestFocus() }
     }
 
     val pivot = remember { PivotSpec(0.3f) }
@@ -315,8 +337,8 @@ private fun RequestsPage(page: String, nav: AppNav, head: (@Composable () -> Uni
         TvDialog(action.confirm ?: "", { runner.confirming = null }) {
             MenuRow(L.t("Oui"), { runner.confirming = null; runner.perform(action, values) }, icon = Icons.Rounded.Check)
             MenuRow(L.t("Non"), { runner.confirming = null }, Modifier.focusRequester(no), icon = Icons.Rounded.Close)
+            FocusOnShow(no)
         }
-        LaunchedEffect(action) { runCatching { no.requestFocus() } }
     }
     runner.address?.let { AddressDialog(it) { runner.address = null } }
 }
@@ -332,8 +354,15 @@ private fun AddressDialog(url: String, onDismiss: () -> Unit) {
             Text(url, style = MaterialTheme.typography.bodySmall, color = OF.TextSecondary, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             TvButton(L.t("Fermer"), onDismiss, Modifier.focusRequester(close), primary = true)
         }
+        FocusOnShow(close)
     }
-    LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
+}
+
+/** Fenêtre ouverte : la sélection y passe, une fois son contenu posé. */
+@Composable
+private fun FocusOnShow(target: FocusRequester) = LaunchedEffect(Unit) {
+    delay(50)
+    runCatching { target.requestFocus() }
 }
 
 internal fun qrCode(text: String): Bitmap {
@@ -344,8 +373,8 @@ internal fun qrCode(text: String): Bitmap {
 
 // ---------------------------------------------------------------- Blocs
 
-private const val COLUMNS = 5
-private val WIDTH = 145.dp
+private const val COLUMNS = 6
+private val WIDTH = 171.dp
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 private fun LazyListScope.blocks(blocks: List<RequestBlock>, prefix: String, state: Requests.PageState, runner: ActionRunner, onRetry: () -> Unit) {
@@ -406,8 +435,13 @@ private fun color(tone: RequestTone): Color = when (tone) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Buttons(buttons: List<RequestButton>, runner: ActionRunner, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (b in buttons) TvButton(b.label, { runner.run(b.action) }, icon = icon(b.icon), primary = b.primary, enabled = !b.disabled)
+    // On arrive toujours sur le premier bouton utilisable (le principal), pas sur le plus proche.
+    val first = remember { FocusRequester() }
+    val entry = buttons.indexOfFirst { !it.disabled }
+    FlowRow(if (entry >= 0) modifier.focusRestorer(first) else modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        buttons.forEachIndexed { i, b ->
+            TvButton(b.label, { runner.run(b.action) }, if (i == entry) Modifier.focusRequester(first) else Modifier, icon = icon(b.icon), primary = b.primary, enabled = !b.disabled)
+        }
     }
 }
 
@@ -737,8 +771,8 @@ private fun Form(form: RequestBlock.Form, runner: ActionRunner) {
                         supporting = o.hint, selected = on, trailing = if (on) { { Icon(Icons.Rounded.Check, null) } } else null)
                 }
             }
+            FocusOnShow(first)
         }
-        LaunchedEffect(f.id) { runCatching { first.requestFocus() } }
     }
 }
 
