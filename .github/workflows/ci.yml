@@ -239,8 +239,10 @@ jobs:
               tail -80 "$(dirname "$result")/optifin.log" || true
               sample OptiFin 1 -mayDie -file /tmp/pile.txt >/dev/null 2>&1 || true
               grep -v '^ *0x' /tmp/pile.txt | cut -c1-170 | head -400 || true
-              sleep 10
+              # Le rapport de plantage s'écrit après coup, parfois lentement ; sinon, ce que l'appli a dit au système.
+              for _ in $(seq 60); do ls "$HOME"/Library/Logs/DiagnosticReports/OptiFin*.ips >/dev/null 2>&1 && break; sleep 1; done
               python3 .github/scripts/macos_crash.py
+              log show --last 3m --style compact --predicate 'process == "OptiFin" OR eventMessage CONTAINS "OptiFin"' | tail -60 | cut -c1-300 || true
               exit 1
             fi
             pkill -9 -x OptiFin || true
