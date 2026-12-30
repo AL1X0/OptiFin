@@ -1,0 +1,32 @@
+name: Pile Mac (temporaire)
+on:
+  push:
+    branches: [claude/hopeful-curie-9c79k3]
+    paths: ['.github/workflows/mac-pile.yml']
+jobs:
+  pile:
+    strategy: { fail-fast: false, matrix: { lot: [1, 2] } }
+    name: pile ${{ matrix.lot }}
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '3.47.5', channel: stable, cache: true }
+      - run: FLUTTER_XCODE_ARCHS=x86_64 flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
+      - timeout-minutes: 8
+        run: |
+          result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
+          for essai in 1 2; do
+            rm -f "$result"; uptime; date; open build/macos/Build/Products/Release/OptiFin.app
+            for s in $(seq 90); do grep -q '^FIN' "$result" 2>/dev/null && break; sleep 1
+              if [ $s = 30 ] && ! grep -q dimensions "$result"; then
+                echo "== BLOQUE lancement $essai"; cat "$result"; uptime
+                sample OptiFin 2 -mayDie -file /tmp/pile.txt >/dev/null 2>&1 || true
+                cut -c1-190 /tmp/pile.txt | head -420
+                tail -40 "$(dirname "$result")/optifin.log" || true
+                ps aux | sort -nrk 3 | head -8 | cut -c1-160
+              fi
+            done
+            echo "== fin $essai apres $s s"; tail -2 "$result"; pkill -9 -x OptiFin || true; sleep 2
+          done
