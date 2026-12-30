@@ -235,7 +235,7 @@ public sealed class RequestBlocksView(StackPanel host, ScrollViewer scroll)
     private static Image Picture(Uri? url, int decodeWidth)
     {
         var image = Ui.FadeIn(new Image { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-        if (url != null) image.Source = new BitmapImage(url) { DecodePixelWidth = decodeWidth, DecodePixelType = DecodePixelType.Physical };
+        if (url != null) Pictures.Show(image, url, decodeWidth);
         return image;
     }
 
@@ -428,7 +428,7 @@ public sealed partial class RequestCardView : Grid
         if (e.BringIntoViewDistanceX > 1600 || e.BringIntoViewDistanceY > 900) return;
         EffectiveViewportChanged -= OnNear;
         var width = ActualWidth > 0 ? ActualWidth : 168;
-        _image.Source = new BitmapImage(_card.Image) { DecodePixelWidth = (int)Math.Ceiling(width * (XamlRoot?.RasterizationScale ?? 1.5)), DecodePixelType = DecodePixelType.Physical };
+        if (_card.Image is { } url) Pictures.Show(_image, url, (int)Math.Ceiling(width * (XamlRoot?.RasterizationScale ?? 1.5)));
     }
 }
 
@@ -588,7 +588,7 @@ public sealed partial class RequestList : StackPanel
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 200 });
         var poster = new Grid { Width = 76, Height = 114, Background = Ui.Res("OFSurfaceRaisedBrush") };
         if (e.Image != null)
-            poster.Children.Add(Ui.FadeIn(new Image { Stretch = Stretch.UniformToFill, Source = new BitmapImage(e.Image) { DecodePixelWidth = 152, DecodePixelType = DecodePixelType.Physical } }));
+            poster.Children.Add(Ui.FadeIn(new Image { Stretch = Stretch.UniformToFill }).Shown(e.Image, 152));
         row.Children.Add(new Border { CornerRadius = new CornerRadius(8), Child = poster, VerticalAlignment = VerticalAlignment.Top });
 
         var body = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };

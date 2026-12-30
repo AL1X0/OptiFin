@@ -70,3 +70,4 @@ Filename: "{app}\OptiFin.exe"; Flags: nowait; Check: WizardSilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{localappdata}\OptiFin\images"

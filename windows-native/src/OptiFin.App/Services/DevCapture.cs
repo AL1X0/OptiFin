@@ -76,13 +76,13 @@ public static class DevCapture
         Walk(root);
         foreach (var image in images)
         {
-            if (image.Source is not Microsoft.UI.Xaml.Media.Imaging.BitmapImage { UriSource: { Scheme: "http" or "https" } uri } bitmap
+            if (image.Source is not Microsoft.UI.Xaml.Media.Imaging.BitmapImage { UriSource: { Scheme: "http" or "https" or "file" } uri } bitmap
                 || bitmap.PixelWidth > 0) continue;
             try
             {
                 // En JPEG : Jellyfin envoie du WebP par défaut, sans décodeur sur certains Windows (Server).
                 var url = uri.ToString().Replace("format=Webp", "format=Jpg", StringComparison.OrdinalIgnoreCase);
-                var bytes = await Http.GetByteArrayAsync(url.Contains("format=") ? url : url + (uri.Query.Length > 0 ? "&" : "?") + "format=Jpg");
+                var bytes = uri.IsFile ? await File.ReadAllBytesAsync(uri.LocalPath) : await Http.GetByteArrayAsync(url.Contains("format=") ? url : url + (uri.Query.Length > 0 ? "&" : "?") + "format=Jpg");
                 using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
                 await stream.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(bytes));
                 stream.Seek(0);

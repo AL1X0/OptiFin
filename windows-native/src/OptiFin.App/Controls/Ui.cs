@@ -228,9 +228,8 @@ public static class Ui
         {
             grid.Children.Add(FadeIn(new Image
             {
-                Source = new BitmapImage(image) { DecodePixelWidth = (int)(size * 2) },
                 Stretch = Stretch.UniformToFill,
-            }));
+            }).Shown(image, (int)(size * 2)));
         }
         return grid;
     }

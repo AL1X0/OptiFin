@@ -363,13 +363,8 @@ public sealed partial class LibraryPage : Page
         if (AppServices.Images?.Maybe(item.Poster ?? item.Primary, 64, 1.5) is { } url)
             art.Child = Ui.FadeIn(new Image
             {
-                Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(url)
-                {
-                    DecodePixelWidth = 96,
-                    DecodePixelType = Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Physical,
-                },
                 Stretch = Stretch.UniformToFill,
-            });
+            }).Shown(url, 96);
         row.Children.Add(art);
         var texts = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(new TextBlock { Text = item.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
