@@ -60,9 +60,6 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       CGLSetCurrentContext(nil)
     }
 
-    let api = UnsafeMutableRawPointer(
-      mutating: (MPV_RENDER_API_TYPE_OPENGL as NSString).utf8String
-    )
     var procAddress = mpv_opengl_init_params(
       get_proc_address: {
         (ctx, name) in
@@ -71,23 +68,24 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       get_proc_address_ctx: nil
     )
 
-    var params: [mpv_render_param] = withUnsafeMutableBytes(of: &procAddress) {
-      procAddress in
-      return [
-        mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: api),
-        mpv_render_param(
-          type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
-          data: procAddress.baseAddress.map {
-            UnsafeMutableRawPointer($0)
-          }
-        ),
-        mpv_render_param(),
-      ]
+    // Pointers handed to mpv stay valid until the end of the closures
+    let status = MPV_RENDER_API_TYPE_OPENGL.withCString { api -> CInt in
+      withUnsafeMutablePointer(to: &procAddress) { procAddressPtr -> CInt in
+        var params: [mpv_render_param] = [
+          mpv_render_param(
+            type: MPV_RENDER_PARAM_API_TYPE,
+            data: UnsafeMutableRawPointer(mutating: api)
+          ),
+          mpv_render_param(
+            type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+            data: UnsafeMutableRawPointer(procAddressPtr)
+          ),
+          mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
+        ]
+        return mpv_render_context_create(&renderContext, handle, &params)
+      }
     }
-
-    MPVHelpers.checkError(
-      mpv_render_context_create(&renderContext, handle, &params)
-    )
+    MPVHelpers.checkError(status)
 
     mpv_render_context_set_update_callback(
       renderContext,
@@ -182,13 +180,16 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       h: Int32(size.height),
       internal_format: 0
     )
-    let fboPtr = withUnsafeMutablePointer(to: &fbo) { $0 }
-
-    var params: [mpv_render_param] = [
-      mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_FBO, data: fboPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-    ]
-    mpv_render_context_render(renderContext, &params)
+    withUnsafeMutablePointer(to: &fbo) { fboPtr in
+      var params: [mpv_render_param] = [
+        mpv_render_param(
+          type: MPV_RENDER_PARAM_OPENGL_FBO,
+          data: UnsafeMutableRawPointer(fboPtr)
+        ),
+        mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
+      ]
+      _ = mpv_render_context_render(renderContext, &params)
+    }
 
     glFlush()
 

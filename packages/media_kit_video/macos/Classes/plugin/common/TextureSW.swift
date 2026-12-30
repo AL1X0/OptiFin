@@ -44,17 +44,18 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   private func initMPV() {
-    let api = UnsafeMutableRawPointer(
-      mutating: (MPV_RENDER_API_TYPE_SW as NSString).utf8String
-    )
-    var params: [mpv_render_param] = [
-      mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: api),
-      mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-    ]
-
-    MPVHelpers.checkError(
-      mpv_render_context_create(&renderContext, handle, &params)
-    )
+    // Pointers handed to mpv stay valid until the end of the closure
+    let status = MPV_RENDER_API_TYPE_SW.withCString { api -> CInt in
+      var params: [mpv_render_param] = [
+        mpv_render_param(
+          type: MPV_RENDER_PARAM_API_TYPE,
+          data: UnsafeMutableRawPointer(mutating: api)
+        ),
+        mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
+      ]
+      return mpv_render_context_create(&renderContext, handle, &params)
+    }
+    MPVHelpers.checkError(status)
 
     mpv_render_context_set_update_callback(
       renderContext,
@@ -126,29 +127,34 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
     }
 
     var ssize: [Int32] = [Int32(size.width), Int32(size.height)]
-    let format: String = "bgr0"
     var pitch: Int = CVPixelBufferGetBytesPerRow(textureContext!.pixelBuffer)
     let buffer = CVPixelBufferGetBaseAddress(textureContext!.pixelBuffer)
 
-    // pointers
-    let ssizePtr = ssize.withUnsafeMutableBytes {
-      $0.baseAddress?.assumingMemoryBound(to: Int32.self)
+    // Pointers handed to mpv stay valid until the end of the closures: used
+    // after them, they could designate memory already reused (random crashes)
+    ssize.withUnsafeMutableBytes { ssizePtr in
+      withUnsafeMutablePointer(to: &pitch) { pitchPtr in
+        "bgr0".withCString { formatPtr in
+          var params: [mpv_render_param] = [
+            mpv_render_param(
+              type: MPV_RENDER_PARAM_SW_SIZE,
+              data: ssizePtr.baseAddress
+            ),
+            mpv_render_param(
+              type: MPV_RENDER_PARAM_SW_FORMAT,
+              data: UnsafeMutableRawPointer(mutating: formatPtr)
+            ),
+            mpv_render_param(
+              type: MPV_RENDER_PARAM_SW_STRIDE,
+              data: UnsafeMutableRawPointer(pitchPtr)
+            ),
+            mpv_render_param(type: MPV_RENDER_PARAM_SW_POINTER, data: buffer),
+            mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
+          ]
+          _ = mpv_render_context_render(renderContext, &params)
+        }
+      }
     }
-    let formatPtr = UnsafeMutablePointer(
-      mutating: (format as NSString).utf8String
-    )
-    let pitchPtr = withUnsafeMutablePointer(to: &pitch) { $0 }
-    let bufferPtr = buffer!.assumingMemoryBound(to: UInt8.self)
-
-    var params: [mpv_render_param] = [
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: ssizePtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_FORMAT, data: formatPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_STRIDE, data: pitchPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_POINTER, data: bufferPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-    ]
-
-    mpv_render_context_render(renderContext, &params)
 
     textureContexts.pushAsReady(textureContext!)
   }
