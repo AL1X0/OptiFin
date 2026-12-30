@@ -85,16 +85,20 @@ public sealed class RequestsService : IDisposable
     private async Task WatchTabAsync()
     {
         var failures = 0;
+        var asked = false;
         while (!_cts.IsCancellationRequested)
         {
             try
             {
                 var tab = await Api.DescribeAsync(_cts.Token);
                 failures = 0;
-                if (tab is null ? Tab is not null : !tab.SameAs(Tab))
+                var changed = tab is null ? Tab is not null : !tab.SameAs(Tab);
+                if (changed || !asked)
+                    AppLog.Info("requests", tab is null ? "Pas d'onglet « Demande » : greffon AskFin absent, trop ancien (0.3 au moins) ou onglet coupé dans ses réglages" : $"Onglet « {tab.Name} » : {tab.Pages.Count} rubrique(s)");
+                asked = true;
+                if (changed)
                 {
                     Tab = tab;
-                    AppLog.Info("requests", tab is null ? "Greffon AskFin absent : pas d'onglet « Demande »" : $"Onglet « {tab.Name} » : {tab.Pages.Count} rubrique(s)");
                     TabChanged?.Invoke();
                 }
             }
@@ -108,7 +112,7 @@ public sealed class RequestsService : IDisposable
                 AppLog.Debug("requests", $"Greffon AskFin : {e.Message}");
                 failures++;
             }
-            if (!await PauseAsync(failures == 0 ? TimeSpan.FromMinutes(10) : Retries[Math.Min(failures, Retries.Length) - 1])) return;
+            if (!await PauseAsync(failures == 0 ? TimeSpan.FromMinutes(Tab is null ? 1 : 10) : Retries[Math.Min(failures, Retries.Length) - 1])) return;
         }
     }
 

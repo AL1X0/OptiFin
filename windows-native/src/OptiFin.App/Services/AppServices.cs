@@ -40,6 +40,8 @@ public static class AppServices
         AppLog.Verbose = Settings.DebugMode;
         ImageUrls.Format = Settings.WebpDecodes == true ? "Webp" : "Jpg";
         _ = RefreshWebpSupportAsync();
+        // Cache des images remis à sa taille, une fois le démarrage passé.
+        _ = Task.Delay(TimeSpan.FromSeconds(30)).ContinueWith(_ => Pictures.Store.Trim(), TaskScheduler.Default);
         Identity = new ClientIdentity("OptiFin", Environment.MachineName, Accounts.DeviceId(), Version);
         Auth = new AuthService(Identity);
         if (Accounts.Restore() is { } session) Activate(session);

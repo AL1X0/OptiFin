@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using OptiFin.App.Services;
 using Windows.System;
 
 namespace OptiFin.App.Controls;
@@ -228,9 +229,8 @@ public static class Ui
         {
             grid.Children.Add(FadeIn(new Image
             {
-                Source = new BitmapImage(image) { DecodePixelWidth = (int)(size * 2) },
                 Stretch = Stretch.UniformToFill,
-            }));
+            }).Shown(image, (int)(size * 2)));
         }
         return grid;
     }

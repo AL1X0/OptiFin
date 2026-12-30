@@ -86,9 +86,8 @@ public static class SurpriseDialog
                     title.Text = pick?.Name ?? L.T("Aucun titre ne correspond.");
                     meta.Text = pick is null ? "" : string.Join(" · ", MediaFormat.MetadataLine(pick));
                     overview.Text = pick?.Overview ?? "";
-                    poster.Source = pick?.Poster is { } image && AppServices.Images is { } urls
-                        ? new BitmapImage(urls.Image(image, 130, 2)) { DecodePixelWidth = 260, DecodePixelType = DecodePixelType.Physical }
-                        : null;
+                    Pictures.Clear(poster);
+                    if (pick?.Poster is { } image && AppServices.Images is { } urls) Pictures.Show(poster, urls.Image(image, 130, 2), 260);
                 }
                 catch (OperationCanceledException)
                 {

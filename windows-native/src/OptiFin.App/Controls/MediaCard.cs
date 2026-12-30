@@ -36,6 +36,7 @@ public sealed partial class MediaCard : Grid
     private readonly Border _frame;
     private readonly Border _play;
     private bool _starting;
+    private bool _imageAsked;
     private readonly ProgressBar _progress;
     private readonly Border _playedBadge;
     private readonly Border _check;
@@ -254,8 +255,9 @@ public sealed partial class MediaCard : Grid
     {
         // Avant d'être dans l'arbre visuel, l'échelle de l'écran est inconnue : 1,5 par défaut.
         var scale = XamlRoot?.RasterizationScale is > 0 and var s ? s : 1.5;
-        if (_image.Source is not null || ImageUrl(scale) is not { } url) return;
-        _image.Source = new BitmapImage(url) { DecodePixelWidth = (int)Math.Ceiling(_width * scale), DecodePixelType = DecodePixelType.Physical };
+        if (_imageAsked || ImageUrl(scale) is not { } url) return;
+        _imageAsked = true;
+        Pictures.Show(_image, url, (int)Math.Ceiling(_width * scale));
     }
 
     /// <summary>
@@ -264,7 +266,7 @@ public sealed partial class MediaCard : Grid
     /// </summary>
     public void LoadImageWhenNear()
     {
-        if (_image.Source is not null) return;
+        if (_imageAsked) return;
         EffectiveViewportChanged -= OnEffectiveViewportChanged;
         EffectiveViewportChanged += OnEffectiveViewportChanged;
     }
@@ -277,11 +279,12 @@ public sealed partial class MediaCard : Grid
         LoadImage();
     }
 
-    /// <summary>Libère l'image (carte sortie de l'écran ou réaffectée) : mémoire rendue, téléchargement abandonné.</summary>
+    /// <summary>Libère l'image (carte sortie de l'écran ou réaffectée) : mémoire rendue, téléchargement remis à plus tard.</summary>
     public void ClearImage()
     {
         _image.OpacityTransition = null;
-        _image.Source = null;
+        Pictures.Clear(_image);
+        _imageAsked = false;
         _image.Opacity = 0;
         _image.OpacityTransition = _fadeTransition;
     }

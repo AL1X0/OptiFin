@@ -168,19 +168,21 @@ public sealed partial class FeaturedCarousel : Grid
         _front = 1 - _front;
         Children.Move((uint)Children.IndexOf(back), 1);
         if (AppServices.Images?.Maybe(item.Backdrop, 1920, 1, 80) is { } url)
-            back.Source = new BitmapImage(url) { DecodePixelWidth = 1920, DecodePixelType = DecodePixelType.Physical };
+            Pictures.Show(back, url, 1920);
+        // Fond suivant téléchargé d'avance : le prochain passage n'attend pas le réseau.
+        if (_items.Count > 1 && AppServices.Images?.Maybe(_items[(index + 1) % _items.Count].Backdrop, 1920, 1, 80) is { } following)
+            Pictures.Prepare(following);
 
         _info.Children.Clear();
         if (AppServices.Images?.Maybe(item.Logo, 460, 1.5) is { } logo)
         {
             _info.Children.Add(Ui.FadeIn(new Image
             {
-                Source = new BitmapImage(logo) { DecodePixelWidth = 690, DecodePixelType = DecodePixelType.Physical },
                 MaxHeight = 150,
                 MaxWidth = 460,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Stretch = Stretch.Uniform,
-            }));
+            }).Shown(logo, 690));
         }
         else
         {

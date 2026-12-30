@@ -46,7 +46,7 @@ public static class FilmAccent
     {
         try
         {
-            var bytes = await JellyfinClient.GetPublicBytesAsync(url, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            var bytes = await File.ReadAllBytesAsync(await Pictures.Store.GetAsync(url, ahead: true).ConfigureAwait(false)).ConfigureAwait(false);
             using var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(bytes.AsBuffer());
             stream.Seek(0);

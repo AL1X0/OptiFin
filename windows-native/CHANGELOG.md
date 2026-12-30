@@ -3,6 +3,12 @@
 Texte montré aux utilisateurs : fenêtre de mise à jour, release GitHub et Microsoft Store (1 500 caractères au
 plus). Écrire la section de la version à venir avant de publier : `publish.sh` refuse de publier sans elle.
 
+## 1.1.30
+
+- Images bien plus rapides : elles se chargent à plusieurs en même temps, en commençant par celles à l'écran, et restent gardées sur le PC pour s'afficher tout de suite la fois suivante
+- Une image qui échoue (réseau coupé, serveur occupé) est redemandée au lieu de laisser une case vide
+- L'onglet « Demande » apparaît tout seul en une minute environ quand le greffon AskFin est installé ou mis à jour, sans relancer l'appli
+
 ## 1.1.29
 
 - Nouvel onglet « Demande », affiché quand votre serveur Jellyfin a le greffon AskFin : cherchez un film ou une série, demandez-le, suivez vos demandes et leur avancement, avec une annonce quand un titre devient disponible

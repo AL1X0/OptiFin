@@ -198,10 +198,9 @@ public sealed partial class DetailsPage : Page
         if (AppServices.Images?.Maybe(item.Backdrop, 1920, 1, 80) is { } backdrop)
             hero.Children.Add(Ui.FadeIn(new Image
             {
-                Source = new BitmapImage(backdrop) { DecodePixelWidth = 1920, DecodePixelType = DecodePixelType.Physical },
                 Stretch = Stretch.UniformToFill,
                 VerticalAlignment = VerticalAlignment.Top,
-            }, 700));
+            }, 700).Shown(backdrop, 1920));
         // Halo aux couleurs du film, sous les voiles : il se fond dans le noir en bas de l'en-tête.
         hero.Children.Add(new Border { Background = _glow, IsHitTestVisible = false });
         hero.Children.Add(new Border
@@ -226,9 +225,8 @@ public sealed partial class DetailsPage : Page
                 Background = Ui.Res("OFSurfaceBrush"),
                 Child = Ui.FadeIn(new Image
                 {
-                    Source = new BitmapImage(poster) { DecodePixelWidth = (int)(posterWidth * 1.5), DecodePixelType = DecodePixelType.Physical },
                     Stretch = Stretch.UniformToFill,
-                }),
+                }).Shown(poster, (int)(posterWidth * 1.5)),
             });
         }
         var info = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Bottom, MaxWidth = 760 };
@@ -237,9 +235,8 @@ public sealed partial class DetailsPage : Page
         if (item.Kind != MediaKind.Episode && AppServices.Images?.Maybe(item.Logo, 460, 1.5) is { } logo)
             info.Children.Add(Ui.FadeIn(new Image
             {
-                Source = new BitmapImage(logo) { DecodePixelWidth = 690, DecodePixelType = DecodePixelType.Physical },
                 MaxHeight = 140, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6),
-            }));
+            }).Shown(logo, 690));
         else
             info.Children.Add(new TextBlock { Text = item.Kind == MediaKind.Episode ? $"{item.EpisodeLabel} · {item.Name}" : item.Name, Style = Ui.StyleOf("OFDisplay"), MaxLines = 2 });
         var meta = MediaFormat.MetadataLine(item);
@@ -759,9 +756,8 @@ public sealed partial class DetailsPage : Page
         if (AppServices.Images?.Maybe(e.Landscape, 260, 1.5) is { } url)
             thumb.Children.Add(Ui.FadeIn(new Image
             {
-                Source = new BitmapImage(url) { DecodePixelWidth = 390, DecodePixelType = DecodePixelType.Physical },
                 Stretch = Stretch.UniformToFill,
-            }));
+            }).Shown(url, 390));
         if (e.User.Progress is { } progress)
             thumb.Children.Add(new ProgressBar { Value = progress * 100, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 8, 8), Foreground = AccentBrush });
         var playIcon = new Border
