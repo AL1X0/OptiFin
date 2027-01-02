@@ -155,7 +155,7 @@ jobs:
           name: optifin-ios-unsigned
           path: build/ipa/OptiFin-unsigned.ipa
 
-  # Appli Mac (Apple Silicon et Intel), signée « ad hoc » faute de compte développeur Apple.
+  # Appli Mac native Swift (Apple Silicon et Intel), signée « ad hoc ».
   macos:
     name: Appli Mac
     needs: test
@@ -163,20 +163,20 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter build macos --release --build-name="$(./.github/scripts/build_name.sh)" --build-number=${{ github.run_number }}
+      - name: Tests du cœur Swift
+        run: |
+          macos-native/scripts/fetch-mpv.sh
+          swift test --package-path macos-native
+      - name: Construire OptiFin.app
+        run: |
+          OPTIFIN_VERSION="$(./.github/scripts/build_name.sh)" OPTIFIN_BUILD="${{ github.run_number }}" \
+            macos-native/scripts/build-app.sh "$PWD/build/macos/OptiFin.app"
       - name: Vérifier l'appli construite
         run: |
-          app=build/macos/Build/Products/Release/OptiFin.app
+          app=build/macos/OptiFin.app
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "$BUNDLE_ID"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(./.github/scripts/build_name.sh)"
-          # Apple Silicon et Intel, bibliothèques comprises.
-          for f in "$app/Contents/MacOS/OptiFin" "$app"/Contents/Frameworks/*.framework; do
-            [ -d "$f" ] && f="$f/$(basename "$f" .framework)"
+          for f in "$app/Contents/MacOS/OptiFin" "$app/Contents/Frameworks/libmpv.2.dylib" "$app/Contents/Frameworks/libvulkan.1.dylib" "$app/Contents/Frameworks/libMoltenVK.dylib"; do
             archs=$(lipo -archs "$f")
             echo "$(basename "$f") : $archs"
             [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
@@ -187,67 +187,62 @@ jobs:
       - name: Démarrage de l'appli
         run: |
           log="$HOME/Library/Application Support/app.optifin.optifin/optifin.log"
-          open build/macos/Build/Products/Release/OptiFin.app
+          rm -f "$log"
+          open build/macos/OptiFin.app
           for _ in $(seq 60); do grep -q 'Première image' "$log" 2>/dev/null && break; sleep 1; done
           cat "$log"
           grep -q 'Première image' "$log"
-          # Pas « ! grep » : bash n'arrête pas le script sur une commande inversée.
           if grep -q 'Erreur non interceptée' "$log"; then exit 1; fi
           pgrep -x OptiFin
           pkill -x OptiFin
-      - name: Mise à jour par-dessus l'appli installée
-        run: OPTIFIN_DMG="$PWD/build/dmg/OptiFin-macos.dmg" flutter test test/features/settings/mac_update_installer_test.dart
       - uses: actions/upload-artifact@v4
         with:
           name: optifin-macos
           path: build/dmg/OptiFin-macos.dmg
 
-  # Même appli, compilée avec un programme de contrôle à la place de l'interface.
+  # Connexion, accueil et lecture sur le Mac de la CI, trois fois.
   macos-check:
     name: Contrôle sur un Mac
-    needs: test
+    needs: macos
     runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/download-artifact@v4
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: Lecture, plein écran et comptes sur un vrai Mac
+          name: optifin-macos
+          path: build/dmg
+      - name: Lecture et fermeture sur un vrai Mac
         timeout-minutes: 20
         run: |
-          swiftc macos/Runner/FullScreenState.swift tool/mac_check/fullscreen_test.swift -o "$RUNNER_TEMP/plein-ecran"
-          "$RUNNER_TEMP/plein-ecran"
+          mkdir -p "$RUNNER_TEMP/optifin"
+          hdiutil attach build/dmg/OptiFin-macos.dmg -nobrowse -mountpoint "$RUNNER_TEMP/optifin"
+          app="$RUNNER_TEMP/optifin/OptiFin.app"
+          python3 macos-native/tools/demo_server.py 8097 > /tmp/demo-server.log 2>&1 &
+          for _ in $(seq 30); do curl -sf http://127.0.0.1:8097/System/Info/Public >/dev/null && break; sleep 1; done
           result="$HOME/Library/Application Support/app.optifin.optifin/controle.txt"
-          # Intel seulement : le Mac de la CI n'exécute que cette moitié.
-          FLUTTER_XCODE_ARCHS=x86_64 flutter build macos --release -t tool/mac_check/main.dart --dart-define=VIDEO="$PWD/tool/mac_check/video.mkv"
-          # Trois lancements : certains défauts n'apparaissent qu'une fois sur plusieurs.
           for essai in 1 2 3; do
             rm -f "$result"
-            open build/macos/Build/Products/Release/OptiFin.app
-            for _ in $(seq 240); do
+            rm -rf "$HOME/Library/Saved Application State/app.optifin.optifin.savedState"
+            OPTIFIN_SERVER=http://127.0.0.1:8097 "$app/Contents/MacOS/OptiFin" --self-test &
+            for _ in $(seq 90); do
               grep -q '^FIN' "$result" 2>/dev/null && break
               sleep 1
               [ -f "$result" ] && ! pgrep -x OptiFin >/dev/null && break
             done
             cat "$result"
-            # Repris en annotation : lisible même si GitHub perd le journal de la tâche.
             echo "::notice title=Contrôle Mac $essai::$(sed 's/%/%25/g' "$result" | awk '{printf "%s%%0A", $0}')"
             if ! grep -q '^FIN : tout est bon' "$result"; then
               tail -80 "$(dirname "$result")/optifin.log" || true
               sample OptiFin 1 -mayDie -file /tmp/pile.txt >/dev/null 2>&1 || true
               grep -v '^ *0x' /tmp/pile.txt | cut -c1-170 | head -400 || true
-              # Le rapport de plantage s'écrit après coup, parfois lentement ; sinon, ce que l'appli a dit au système.
-              for _ in $(seq 60); do ls "$HOME"/Library/Logs/DiagnosticReports/OptiFin*.ips >/dev/null 2>&1 && break; sleep 1; done
               python3 .github/scripts/macos_crash.py
-              log show --last 3m --style compact --predicate 'process == "OptiFin" OR eventMessage CONTAINS "OptiFin"' | tail -60 | cut -c1-300 || true
               exit 1
             fi
             pkill -9 -x OptiFin || true
             sleep 2
           done
+          hdiutil detach "$RUNNER_TEMP/optifin" || true
 
   # Publication SideStore : une Release par build de main, avec l'IPA et la source.
   # Source à ajouter dans SideStore :

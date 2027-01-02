@@ -58,6 +58,14 @@ packages/**/build/
 # Sorties locales du générateur de vidéo (/brag) ; la vidéo publiée est dans docs/media.
 brag-output/
 
+# Appli Mac native : libmpv téléchargée à la compilation, sorties de build
+macos-native/Vendor/
+macos-native/.build/
+macos-native/build/
+macos-native/Sources/OptiFinMpv/include/mpv/
+macos-native/tools/demo.y4m
+macos-native/.swiftpm/
+
 # Identifiants du serveur des tests de lecture (modèle : windows-native/tests/server.env.example)
 windows-native/tests/server.env
 # Accès à l'API du Microsoft Store (modèle : windows-native/store/store.env.example)
