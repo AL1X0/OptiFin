@@ -101,4 +101,13 @@ final class FormatTests: XCTestCase {
         ]
         XCTAssertEqual(QualityBadges.of(streams), ["4K", "Dolby Vision", "Atmos", "7.1"])
     }
+
+    func testFrenchPlaceholders() {
+        L.isEnglish = false
+        XCTAssertEqual(L.f("Ajouts récents · {0}", "Séries"), "Ajouts récents · Séries")
+        XCTAssertEqual(L.f("{0} saison", 1), "1 saison")
+        L.isEnglish = true
+        XCTAssertEqual(L.f("Ajouts récents · {0}", "Shows"), "Recently added · Shows")
+        L.isEnglish = false
+    }
 }

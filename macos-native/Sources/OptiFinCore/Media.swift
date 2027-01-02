@@ -164,7 +164,7 @@ package struct MediaItem: Sendable, Identifiable, Equatable {
         if parentIndexNumber == 0 { return indexNumber.map { L.f("Spécial {0}", $0) } ?? L.t("Spécial") }
         var parts: [String] = []
         if let parentIndexNumber { parts.append("S\(parentIndexNumber)") }
-        if let indexNumber { parts.append("É\(indexNumber)") }
+        if let indexNumber { parts.append("\(L.isEnglish ? "E" : "É")\(indexNumber)") }
         return parts.joined(separator: " · ")
     }
 

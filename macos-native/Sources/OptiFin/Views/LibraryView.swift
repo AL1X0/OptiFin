@@ -4,12 +4,20 @@ import OptiFinCore
 struct LibraryView: View {
     @EnvironmentObject var model: AppModel
     let library: MediaItem
-    @State private var query = LibraryQuery()
+    @State private var query: LibraryQuery
     @State private var items: [MediaItem] = []
     @State private var total = 0
     @State private var loading = false
     @State private var filters: LibraryFilterOptions?
     @State private var error: String?
+    @State private var loadID = 0
+
+    init(library: MediaItem) {
+        self.library = library
+        var initial = LibraryQuery.of(library)
+        initial.descending = initial.sort.defaultDescending
+        _query = State(initialValue: initial)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,10 +59,6 @@ struct LibraryView: View {
                 if loading { ProgressView().padding() }
             }
         }
-        .onAppear {
-            query = LibraryQuery.of(library)
-            query.descending = query.sort.defaultDescending
-        }
         .task(id: query) { await reload() }
         .task {
             filters = try? await model.media?.filterOptions(query)
@@ -62,22 +66,30 @@ struct LibraryView: View {
     }
 
     private func reload() async {
+        loadID += 1
+        let id = loadID
         items = []
         total = 0
-        await loadMore()
+        loading = false
+        error = nil
+        await loadMore(id)
     }
 
-    private func loadMore() async {
+    private func loadMore(_ id: Int? = nil) async {
+        let token = id ?? loadID
         guard !loading, let media = model.media else { return }
         if total > 0 && items.count >= total { return }
         loading = true
-        defer { loading = false }
+        defer { if token == loadID { loading = false } }
         do {
             let page = try await media.page(query, start: items.count, limit: 60)
+            guard token == loadID else { return }
             items.append(contentsOf: page.items)
             total = page.total
             error = nil
         } catch {
+            guard token == loadID, !Task.isCancelled else { return }
+            if (error as? ApiException)?.detail == "cancelled" { return }
             self.error = (error as? ApiException)?.userMessage ?? error.localizedDescription
         }
     }

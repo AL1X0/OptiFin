@@ -47,6 +47,8 @@ package struct ApiException: Error, Sendable {
             case NSURLErrorServerCertificateUntrusted, NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate,
                  NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorClientCertificateRejected:
                 return ApiException(.certificate)
+            case NSURLErrorCancelled:
+                return ApiException(.unexpected, "cancelled")
             case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
                  NSURLErrorDNSLookupFailed:
                 return ApiException(.unreachable, ns.localizedDescription)

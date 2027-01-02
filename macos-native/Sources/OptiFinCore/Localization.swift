@@ -22,7 +22,12 @@ package enum L {
     }
 
     package static func f(_ french: String, _ values: CVarArg...) -> String {
-        String(format: t(french), locale: locale, arguments: values)
+        var text = t(french)
+        // Les phrases utilisent {0}, {1}… comme le reste d’OptiFin, pas le format printf.
+        for index in values.indices.reversed() {
+            text = text.replacingOccurrences(of: "{\(index)}", with: "\(values[index])")
+        }
+        return text
     }
 
     package static func count(_ n: Int, _ one: String, _ many: String) -> String {

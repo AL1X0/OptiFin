@@ -14,7 +14,10 @@ struct ShellView: View {
                     topBar
                     Divider().overlay(OF.stroke)
                     content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .onChange(of: model.focusSearch) { focused in
@@ -111,9 +114,9 @@ struct ShellView: View {
     private var content: some View {
         if let route = model.stack.last {
             switch route {
-            case .details(let id): DetailsView(id: id)
-            case .library(let item): LibraryView(library: item)
-            case .person(let id): PersonView(id: id)
+            case .details(let id): DetailsView(id: id).id(id)
+            case .library(let item): LibraryView(library: item).id(item.id)
+            case .person(let id): PersonView(id: id).id(id)
             case .settings: SettingsView()
             case .logs: LogsView()
             case .search: SearchView()

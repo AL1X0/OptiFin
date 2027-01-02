@@ -8,6 +8,8 @@ vulkan_lib="$root/Vendor/vulkan/libvulkan.1.dylib"
 molten_lib="$root/Vendor/vulkan/libMoltenVK.dylib"
 
 fetch_mpv() {
+  # Un dossier mpv à côté de l’umbrella header fait échouer SwiftPM.
+  rm -rf "$root/Sources/OptiFinMpv/include/mpv"
   if [[ -f "$dest_lib" && -f "$dest_inc" ]]; then
     echo "libmpv déjà présente"
     return
@@ -24,9 +26,9 @@ fetch_mpv() {
   cp "$src/lib/libmpv.2.dylib" "$dest_lib"
   rm -rf "$root/Vendor/mpv-include"
   cp -R "$src/include" "$root/Vendor/mpv-include"
-  mkdir -p "$root/Sources/OptiFinMpv/include"
+  # Les en-têtes mpv restent dans Vendor. Les copier à côté de l’umbrella
+  # OptiFinMpv.h fait échouer SwiftPM : « invalid header layout ».
   rm -rf "$root/Sources/OptiFinMpv/include/mpv"
-  cp -R "$root/Vendor/mpv-include/mpv" "$root/Sources/OptiFinMpv/include/mpv"
   rm -rf "$tmp"
   lipo -info "$dest_lib"
   echo "libmpv prête"

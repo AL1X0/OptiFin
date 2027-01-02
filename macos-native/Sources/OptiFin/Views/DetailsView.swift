@@ -17,8 +17,9 @@ struct DetailsView: View {
             if let item {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .bottomLeading) {
-                        Artwork(ref: item.backdrop ?? item.primary, width: 1100, height: 380, corner: 0)
-                            .frame(maxWidth: .infinity).clipped()
+                        Artwork(ref: item.backdrop ?? item.primary, width: 1100, height: 380, corner: 0, fillsWidth: true)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
                         LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom)
                     }
                     .frame(height: 380)
@@ -94,14 +95,16 @@ struct DetailsView: View {
                         if !similar.isEmpty { PosterRow(title: L.t("Titres similaires"), items: similar) }
                     }
                     .padding(28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else if let error {
                 Text(error).padding(40)
             } else {
                 ProgressView().padding(40)
             }
         }
-        .task { await load() }
+        .task(id: id) { await load() }
     }
 
     private var seriesBlock: some View {
@@ -112,23 +115,38 @@ struct DetailsView: View {
             .frame(maxWidth: 240)
             .onChange(of: season?.id) { _ in Task { await loadEpisodes() } }
             ForEach(episodes) { episode in
-                Button { model.openItem(episode) } label: {
-                    HStack(spacing: 14) {
-                        Artwork(ref: episode.landscape, width: 160, height: 90)
-                        VStack(alignment: .leading) {
-                            Text([episode.episodeLabel, episode.name].compactMap { $0 }.joined(separator: " · ")).fontWeight(.semibold)
-                            Text(episode.overview ?? "").lineLimit(2).foregroundStyle(OF.secondary)
+                HStack(alignment: .center, spacing: 14) {
+                    Button { model.openItem(episode) } label: {
+                        HStack(alignment: .center, spacing: 14) {
+                            Artwork(ref: episode.landscape, width: 160, height: 90)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text([episode.episodeLabel, episode.name].compactMap { $0 }.joined(separator: " · "))
+                                    .fontWeight(.semibold)
+                                    .lineLimit(1)
+                                Text(episode.overview ?? "")
+                                    .lineLimit(2)
+                                    .foregroundStyle(OF.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        Spacer()
-                        Button(L.t("Lecture")) { Task { await model.play(episode) } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    Button(L.t("Lecture")) { Task { await model.play(episode) } }
+                        .ofGlassButton()
                 }
-                .buttonStyle(.plain)
             }
         }
     }
 
     private func load() async {
+        item = nil
+        seasons = []
+        season = nil
+        episodes = []
+        similar = []
+        error = nil
         do {
             let loaded = try await model.media?.item(id)
             item = loaded

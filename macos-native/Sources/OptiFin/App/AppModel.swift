@@ -133,6 +133,8 @@ final class AppModel: ObservableObject {
         Task { await downloadsManager.attach(api: client, accountId: session.account.id, userId: session.account.userId) }
         tab = .home
         stack = []
+        home = nil
+        homeError = nil
         Task { await refreshHome() }
         Task { await refreshRequests() }
         requestsTimer?.invalidate()
