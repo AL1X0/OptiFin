@@ -6,7 +6,7 @@
 
 **Votre Jellyfin, en version cinéma.**
 
-Client [Jellyfin](https://jellyfin.org) pour iPhone, iPad, Android, Android TV et Windows.
+Client [Jellyfin](https://jellyfin.org) pour iPhone, iPad, Android, Android TV, Mac et Windows.
 
 [![CI](https://github.com/AL1X0/OptiFin/actions/workflows/ci.yml/badge.svg)](https://github.com/AL1X0/OptiFin/actions/workflows/ci.yml)
 [![Dernière build](https://img.shields.io/github/v/release/AL1X0/OptiFin?label=build&color=4DA3FF)](https://github.com/AL1X0/OptiFin/releases/latest)
@@ -33,7 +33,7 @@ Client [Jellyfin](https://jellyfin.org) pour iPhone, iPad, Android, Android TV e
 - **iPhone, iPad et Android**, mode sombre soigné, Picture-in-Picture, AirPlay.
 - **Android TV** : appli native dédiée (Kotlin, Compose for TV), pensée pour la télécommande, lecteurs Media3 + FFmpeg et mpv.
 - **Windows** : appli native (C# / WinUI 3, compilée en NativeAOT), lecteur mpv avec HDR, souris et clavier, mises à jour automatiques.
-- **Mac** : la même appli que sur mobile, adaptée à la souris et au clavier, lecteur mpv, mises à jour intégrées.
+- **Mac** : appli native Swift, lecteur libmpv (gpu-next, VideoToolbox, HDR via MoltenVK), même confort que l’appli Windows, mises à jour depuis la release.
 
 ## Installer
 
@@ -57,6 +57,13 @@ Serveur Jellyfin 10.9 ou plus récent.
 
 ```bash
 flutter pub get && flutter analyze && flutter test
+```
+
+Mac (dossier [`macos-native`](macos-native), Swift) :
+
+```bash
+macos-native/scripts/build-app.sh
+swift test --package-path macos-native
 ```
 
 Windows (dossier [`windows-native`](windows-native), .NET 10) :

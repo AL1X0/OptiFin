@@ -473,3 +473,12 @@ connexion, choix du moteur (un seul moteur sous Windows), réglages propres au r
 - La CI compile pour Apple Silicon et Intel, lance l'appli, teste la mise à jour et lit une vidéo sur un vrai Mac.
 - Copie corrigée de `media_kit_video` (`packages/media_kit_video`) : l'original laissait mpv se détruire avant la fin du rendu, d'où un plantage aléatoire 5 s après la fermeture d'une vidéo sur Mac.
 - Un seul lecteur mpv sur Mac, repris d'une vidéo à l'autre (`MpvEngine._spare`) : en détruire un pendant que le suivant s'ouvre bloquait l'appli sur la CI.
+
+## Appli Mac native (2027-01-02)
+
+- L’appli Mac Flutter restait un portage mobile : texture 8 bits, plantage à la fermeture du lecteur, fonctions bureau absentes par rapport à Windows (recherche dans la barre, épisode précédent, raccourcis, passthrough, lecture flottante, touches média, sélection multiple, cache d’images, contrôle toutes les 6 h).
+- Nouvelle appli dans `macos-native/` : SwiftUI, cœur aligné sur le cœur Windows, libmpv universelle embarquée (`gpu-next`, VideoToolbox, jeton dans l’en-tête). Même identifiant `app.optifin.optifin` et même `OptiFin-macos.dmg`, pour remplacer l’appli Flutter.
+- `gpu-next` sur Mac passe par Vulkan. Le bundle embarque le chargeur Vulkan et MoltenVK : la libmpv précompilée ne les contient pas, et sans eux aucune image ne s’affiche. La fermeture du lecteur se fait hors du fil principal, sinon la destruction de mpv attend ce fil et bloque l’appli.
+- Le trousseau de session demandait le mot de passe à chaque mise à jour ad hoc et figeait le lancement. Les jetons restent dans un fichier privé au compte, lisible seulement par lui. La restauration de fenêtres est coupée, pour éviter la boîte « Rouvrir » après une fermeture brutale.
+- La libmpv 0.41 précompilée ignore `--wid` sur Mac et ouvre sa propre fenêtre, à la taille de la vidéo. Le lecteur colle cette fenêtre derrière la vue, sans bordure, et rend la vue transparente le temps de la lecture. Les commandes restent dans la fenêtre de l’appli.
+- `macos/` Flutter reste dans le dépôt le temps de la bascule ; la CI construit et contrôle `macos-native`.
