@@ -31,7 +31,7 @@ final class AppModel: ObservableObject {
     @Published var requestsAvailable = false
     @Published var requestsNews = 0
     @Published var party: GroupInfo?
-    @Published var playbackSurfaceOpen = false
+    @Published var playerClearsWindow = false
     @Published var parties: [GroupInfo] = []
     @Published var notice: String?
     @Published var update: AppUpdate?
@@ -430,19 +430,25 @@ final class AppModel: ObservableObject {
                     if controller?.firstFrame == true { break }
                     try await Task.sleep(nanoseconds: 250_000_000)
                 }
-                for _ in 0..<20 {
+                for _ in 0..<40 {
                     if controller?.videoEmbedded == true { break }
                     try await Task.sleep(nanoseconds: 50_000_000)
                 }
-                let surface = MpvWindowEmbed.embeddedSize
+                let surface = controller?.surfaceSize ?? .zero
+                let engine = controller?.engine == .av ? "AVPlayer" : "mpv"
+                if controller?.engine != .av {
+                    write("ECHEC lecture · lecteur \(engine)")
+                    write("FIN")
+                    return
+                }
                 if controller?.firstFrame == true, controller?.videoEmbedded == true, surface.width >= 400, surface.height >= 200 {
-                    write("lecture ok · surface \(Int(surface.width))x\(Int(surface.height))")
+                    write("lecture ok · \(engine) · surface \(Int(surface.width))x\(Int(surface.height))")
                 } else if controller?.firstFrame == true {
                     write("ECHEC lecture · surface \(Int(surface.width))x\(Int(surface.height))")
                     write("FIN")
                     return
                 } else {
-                    let detail = controller?.error ?? (controller?.mpv == nil ? "lecteur absent" : "pas d’image")
+                    let detail = controller?.error ?? (controller?.engine == .pending ? "lecteur absent" : "pas d’image")
                     write("ECHEC lecture · \(detail) · t=\(Int(controller?.position ?? -1))")
                     write("FIN")
                     return

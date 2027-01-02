@@ -33,7 +33,7 @@ Client [Jellyfin](https://jellyfin.org) pour iPhone, iPad, Android, Android TV, 
 - **iPhone, iPad et Android**, mode sombre soigné, Picture-in-Picture, AirPlay.
 - **Android TV** : appli native dédiée (Kotlin, Compose for TV), pensée pour la télécommande, lecteurs Media3 + FFmpeg et mpv.
 - **Windows** : appli native (C# / WinUI 3, compilée en NativeAOT), lecteur mpv avec HDR, souris et clavier, mises à jour automatiques.
-- **Mac** : appli native Swift, lecteur libmpv (gpu-next, VideoToolbox, HDR via MoltenVK), même confort que l’appli Windows, mises à jour depuis la release.
+- **Mac** : appli native Swift, verre Liquid Glass du système, lecteur de base AVPlayer, mpv seulement si le fichier ne passe pas, mises à jour depuis la release.
 
 ## Installer
 

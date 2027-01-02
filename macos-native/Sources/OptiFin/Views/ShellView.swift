@@ -7,12 +7,14 @@ struct ShellView: View {
     @State private var partyOpen = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            VStack(spacing: 0) {
-                topBar
-                Divider().overlay(OF.stroke)
-                content
+        ofGlassGroup {
+            HStack(spacing: 0) {
+                sidebar
+                VStack(spacing: 0) {
+                    topBar
+                    Divider().overlay(OF.stroke)
+                    content
+                }
             }
         }
         .onChange(of: model.focusSearch) { focused in
@@ -41,7 +43,7 @@ struct ShellView: View {
         .padding(20)
         .frame(width: 220, alignment: .topLeading)
         .foregroundStyle(OF.text)
-        .background(OF.surface)
+        .ofGlass(cornerRadius: 0)
         .layoutPriority(1)
     }
 
@@ -61,7 +63,7 @@ struct ShellView: View {
                 }
             }
             .padding(.vertical, 8).padding(.horizontal, 10)
-            .background(model.tab == tab && model.stack.isEmpty ? OF.raised : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(model.tab == tab && model.stack.isEmpty ? OF.accent.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
     }
@@ -75,7 +77,7 @@ struct ShellView: View {
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(OF.raised, in: Capsule())
+                .ofGlass(cornerRadius: 18)
                 .frame(maxWidth: 420)
             Spacer()
             if !model.selection.isEmpty {
@@ -90,7 +92,7 @@ struct ShellView: View {
             } label: {
                 Label(model.party?.name ?? L.t("Soirée"), systemImage: "person.2")
             }
-            .buttonStyle(.plain)
+            .ofGlassButton()
             .help(L.t("Soirée : regarder ensemble"))
             .popover(isPresented: $partyOpen, arrowEdge: .bottom) {
                 PartyPopover()
@@ -102,7 +104,7 @@ struct ShellView: View {
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(OF.background)
+        .ofGlass(cornerRadius: 0)
     }
 
     @ViewBuilder
@@ -151,7 +153,7 @@ private struct PartyPopover: View {
                 TextField(L.t("Nom de la soirée"), text: $name)
                     .textFieldStyle(.roundedBorder)
                 Button(L.t("Créer une soirée")) { Task { await model.createParty(name) } }
-                    .buttonStyle(.borderedProminent)
+                    .ofGlassButton(prominent: true)
                 Text(L.t("Soirées en cours")).font(.subheadline.weight(.semibold))
                 if loading {
                     ProgressView().controlSize(.small)

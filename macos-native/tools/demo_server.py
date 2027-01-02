@@ -20,21 +20,29 @@ VIDEO = os.path.join(ROOT, "demo.mp4")
 
 
 def ensure_video() -> bytes:
-    """Petite vidéo Y4M lisible par mpv, sans ffmpeg."""
+    """MP4 H.264/AAC : AVPlayer et mpv le lisent tous les deux."""
     if os.path.exists(VIDEO) and os.path.getsize(VIDEO) > 1000:
         with open(VIDEO, "rb") as handle:
             return handle.read()
-    width, height, frames = 160, 90, 240
-    header = f"YUV4MPEG2 W{width} H{height} F24:1 Ip A1:1 C420\n".encode()
-    chunks = [header]
-    for index in range(frames):
-        luma = bytes([(40 + index * 3 + x) % 220 for x in range(width)]) * height
-        chroma = bytes([128]) * (width * height // 2)
-        chunks.append(b"FRAME\n" + luma + chroma)
-    data = b"".join(chunks)
-    with open(VIDEO, "wb") as handle:
-        handle.write(data)
-    return data
+    ffmpeg = "ffmpeg"
+    try:
+        subprocess.check_call(
+            [
+                ffmpeg, "-y",
+                "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+                "-t", "8",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline",
+                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+                VIDEO,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"demo.mp4 manquant et ffmpeg indisponible : {error}") from error
+    with open(VIDEO, "rb") as handle:
+        return handle.read()
 
 
 def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
@@ -138,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
             status = 206
         chunk = data[start:end + 1]
         self.send_response(status)
-        self.send_header("Content-Type", "video/x-yuv4mpeg")
+        self.send_header("Content-Type", "video/mp4")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(len(chunk)))
         if status == 206:

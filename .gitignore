@@ -63,7 +63,6 @@ macos-native/Vendor/
 macos-native/.build/
 macos-native/build/
 macos-native/Sources/OptiFinMpv/include/mpv/
-macos-native/tools/demo.mp4
 macos-native/tools/demo.y4m
 macos-native/.swiftpm/
 

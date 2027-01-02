@@ -6,10 +6,10 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            (model.playbackSurfaceOpen ? Color.clear : OF.background).ignoresSafeArea()
+            (model.playerClearsWindow ? Color.clear : OF.background).ignoresSafeArea()
             if model.session == nil {
                 ConnectView()
-            } else if !model.playbackSurfaceOpen {
+            } else if model.player == nil {
                 ShellView()
             }
             if let player = model.player {
@@ -21,7 +21,7 @@ struct RootView: View {
                     Spacer()
                     Text(notice)
                         .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .ofGlass(cornerRadius: 20)
                         .padding(24)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))

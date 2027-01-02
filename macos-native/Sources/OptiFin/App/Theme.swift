@@ -19,3 +19,40 @@ struct GlassBackground: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(OF.stroke, lineWidth: 0.5))
     }
 }
+
+extension View {
+    /// Verre système sur macOS 26. Avant, un matériau léger : pas de flou maison.
+    @ViewBuilder
+    func ofGlass(cornerRadius: CGFloat = 16) -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+        } else {
+            background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    func ofGlassButton(prominent: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            if prominent {
+                buttonStyle(.glassProminent)
+            } else {
+                buttonStyle(.glass)
+            }
+        } else if prominent {
+            buttonStyle(.borderedProminent)
+        } else {
+            buttonStyle(.bordered)
+        }
+    }
+
+    /// Regroupe les verres voisins : un seul échantillon du fond, moins de travail GPU.
+    @ViewBuilder
+    func ofGlassGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: 20, content: content)
+        } else {
+            content()
+        }
+    }
+}

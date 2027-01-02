@@ -38,7 +38,7 @@ struct ConnectView: View {
                                     Text(account.serverName).foregroundStyle(OF.secondary)
                                 }
                                 .padding(12)
-                                .background(OF.surface, in: RoundedRectangle(cornerRadius: 12))
+                                .ofGlass(cornerRadius: 12)
                             }
                             .buttonStyle(.plain)
                         }
@@ -58,17 +58,19 @@ struct ConnectView: View {
                         Button(L.t("Continuer")) { Task { await probe() } }
                             .keyboardShortcut(.defaultAction)
                             .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .ofGlassButton(prominent: true)
                         Button(L.t("Essayer avec le serveur de démonstration")) {
                             address = "https://demo.jellyfin.org/stable"
                             Task { await probe(demo: true) }
                         }
+                        .ofGlassButton()
                     }
                 }
                 Spacer()
             }
             .padding(40)
             .frame(width: 460)
-            .background(OF.surface)
+            .ofGlass(cornerRadius: 0)
         }
     }
 
@@ -135,6 +137,7 @@ struct LoginView: View {
             Button(L.t("Se connecter")) { Task { await login() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || username.isEmpty)
+                .ofGlassButton(prominent: true)
         }
         .task {
             let auth = AuthService(identity: model.identity)

@@ -44,7 +44,7 @@ struct DetailsView: View {
                                         Button(item.resumePosition > 5 ? L.t("Reprendre") : L.t("Lecture")) {
                                             Task { await model.play(item, versionId: versionId) }
                                         }
-                                        .buttonStyle(.borderedProminent)
+                                        .ofGlassButton(prominent: true)
                                         if item.resumePosition > 5 {
                                             Button(L.t("Lire depuis le début")) {
                                                 Task { await model.play(item, fromStart: true, versionId: versionId) }

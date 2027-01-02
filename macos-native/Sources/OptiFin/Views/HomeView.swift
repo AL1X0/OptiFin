@@ -48,12 +48,15 @@ struct HomeView: View {
                     Button(item.resumePosition > 5 ? L.t("Reprendre") : L.t("Lecture")) {
                         Task { await model.play(item) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .ofGlassButton(prominent: true)
                     Button(L.t("Afficher la fiche")) { model.openItem(item) }
+                        .ofGlassButton()
                     Spacer()
                     if count > 1 {
                         Button { featuredIndex = (featuredIndex + count - 1) % count } label: { Image(systemName: "chevron.left") }
+                            .ofGlassButton()
                         Button { featuredIndex = (featuredIndex + 1) % count } label: { Image(systemName: "chevron.right") }
+                            .ofGlassButton()
                     }
                 }
             }

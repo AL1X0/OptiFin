@@ -314,7 +314,7 @@ package struct PlaybackService: Sendable {
         for format in text { subtitles.append(["Format": format, "Method": "External"]) }
         for format in bitmap { subtitles.append(["Format": format, "Method": "Encode"]) }
         return [
-            "Name": "OptiFin (macOS, mpv)",
+            "Name": "OptiFin (macOS)",
             "MaxStreamingBitrate": maxBitrate,
             "MaxStaticBitrate": 400_000_000,
             "MusicStreamingTranscodingBitrate": 320_000,

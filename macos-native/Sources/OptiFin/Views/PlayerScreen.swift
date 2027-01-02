@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import MediaPlayer
 import SwiftUI
 import OptiFinCore
@@ -15,26 +16,36 @@ struct PlayerScreen: View {
 
     var body: some View {
         ZStack {
-            (controller.videoEmbedded ? Color.clear : Color.black).ignoresSafeArea()
-            MpvSurface(controller: controller)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if controller.buffering && controller.error == nil {
+            (controller.engine == .mpv && controller.videoEmbedded ? Color.clear : Color.black).ignoresSafeArea()
+            switch controller.engine {
+            case .av:
+                BasePlayerSurface(controller: controller)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                baseChrome
+            case .mpv:
+                MpvSurface(controller: controller)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if controller.controlsVisible || controller.paused || controller.error != nil {
+                    controls
+                }
+            case .pending:
+                Color.black
+            }
+            if controller.buffering && controller.error == nil && !controller.firstFrame {
                 ProgressView().controlSize(.large)
             }
             if let error = controller.error {
                 VStack(spacing: 12) {
                     Text(error)
                     Button(L.t("Fermer")) { model.closePlayer() }
+                        .ofGlassButton()
                 }
             }
-            if controller.controlsVisible || controller.paused || controller.error != nil {
-                controls
-            }
             if controller.statsVisible {
-                Text(controller.mpv?.stats() ?? "")
+                Text(controller.statsText())
                     .font(.system(.caption, design: .monospaced))
                     .padding(10)
-                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                    .ofGlass(cornerRadius: 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(20)
             }
@@ -47,6 +58,43 @@ struct PlayerScreen: View {
         .onDisappear { removeKeys() }
         .onChange(of: controller.position) { _ in publishNowPlaying() }
         .onHover { _ in controller.reveal() }
+    }
+
+    /// Lecteur système : commandes d’AVPlayerView. On n’ajoute que fermer, passer l’intro, épisode suivant.
+    private var baseChrome: some View {
+        VStack {
+            HStack {
+                Button { model.closePlayer() } label: { Image(systemName: "chevron.down") }
+                    .ofGlassButton()
+                VStack(alignment: .leading) {
+                    Text(controller.item.seriesName ?? controller.item.name).font(.headline)
+                    if controller.item.kind == .episode {
+                        Text(controller.item.name).foregroundStyle(OF.secondary)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .ofGlass(cornerRadius: 12)
+                Spacer()
+                if let method = controller.plan?.method {
+                    Text(method.label).font(.caption).foregroundStyle(OF.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .ofGlass(cornerRadius: 10)
+                }
+            }
+            .padding(20)
+            Spacer()
+            if let segment = controller.extras.skippable(at: controller.position) {
+                Button(segment.skipLabel) { controller.seek(segment.end) }
+                    .ofGlassButton(prominent: true)
+                    .padding(.bottom, 72)
+            }
+            if let next = controller.extras.nextEpisode, let at = controller.extras.upNext(at: controller.duration), controller.position >= at {
+                Button(L.t("Épisode suivant") + " · " + next.name) { controller.playNext() }
+                    .ofGlassButton(prominent: true)
+                    .padding(.bottom, 72)
+            }
+        }
+        .foregroundStyle(.white)
     }
 
     private var controls: some View {
@@ -68,11 +116,11 @@ struct PlayerScreen: View {
             Spacer()
             if let segment = controller.extras.skippable(at: controller.position) {
                 Button(segment.skipLabel) { controller.seek(segment.end) }
-                    .buttonStyle(.borderedProminent)
+                    .ofGlassButton(prominent: true)
             }
             if let next = controller.extras.nextEpisode, let at = controller.extras.upNext(at: controller.duration), controller.position >= at {
                 Button(L.t("Épisode suivant") + " · " + next.name) { controller.playNext() }
-                    .buttonStyle(.borderedProminent)
+                    .ofGlassButton(prominent: true)
             }
             VStack(spacing: 10) {
                 if let preview, let previewAt {
@@ -145,7 +193,7 @@ struct PlayerScreen: View {
                 }
             }
             .padding(20)
-            .background(.ultraThinMaterial)
+            .ofGlass(cornerRadius: 0)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -230,6 +278,31 @@ struct PlayerScreen: View {
             MPNowPlayingInfoPropertyPlaybackRate: controller.paused ? 0 : controller.speed,
         ]
         MPNowPlayingInfoCenter.default().playbackState = controller.paused ? .paused : .playing
+    }
+}
+
+final class BasePlayerHostView: AVPlayerView {
+    var onLayout: (() -> Void)?
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
+}
+
+struct BasePlayerSurface: NSViewRepresentable {
+    let controller: PlayerController
+
+    func makeNSView(context: Context) -> BasePlayerHostView {
+        let view = BasePlayerHostView(frame: .zero)
+        view.onLayout = { [weak view] in
+            guard let view else { return }
+            controller.attachBase(view)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: BasePlayerHostView, context: Context) {
+        controller.attachBase(nsView)
     }
 }
 

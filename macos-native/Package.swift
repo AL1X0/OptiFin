@@ -39,6 +39,7 @@ let package = Package(
                 .linkedFramework("Security"),
                 .linkedFramework("MediaPlayer"),
                 .linkedFramework("AVFoundation"),
+                .linkedFramework("AVKit"),
                 .linkedFramework("IOKit"),
                 .unsafeFlags([
                     "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
