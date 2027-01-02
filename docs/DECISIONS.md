@@ -10,7 +10,7 @@
 2. **Compatibilité serveur : 10.9 minimum**, vérifiée à la connexion. Les endpoints utilisés
    (`/Items`, `/UserViews`, `/QuickConnect/*`, `/Users/AuthenticateByName`) sont stables depuis 10.9.
 3. **Riverpod 3 sans riverpod_generator** : providers explicites, moins de codegen.
-4. **Tokens** uniquement dans le trousseau/Keystore (`TokenVault`), jamais en base ni dans les logs.
+4. **Tokens** uniquement dans le trousseau/Keystore (`TokenVault`), jamais en base ni dans les logs. Mac : fichier privé (voir « Appli Mac »).
    Pas de `LogInterceptor` Dio (les en-têtes contiennent le token).
 5. **Démarrage** : bootstrap 100 % local (Drift + trousseau), aucun appel réseau ; la session
    est restaurée avant le premier frame.
@@ -466,7 +466,8 @@ connexion, choix du moteur (un seul moteur sous Windows), réglages propres au r
   le plein écran (canal `optifin/window`), et masque les réglages cellulaire, Wi-Fi et moteur.
 - Volume réglé dans mpv (`VolumeHost`) : le volume du système ne s'applique pas à une TV en HDMI.
 - Hors bac à sable et signature « ad hoc » (pas de compte développeur Apple) : macOS demande « Ouvrir quand même » au
-  premier lancement, et l'accès au trousseau après chaque mise à jour, car la signature change. Base, journaux et
+  premier lancement. Le trousseau redemanderait le mot de passe du Mac après chaque mise à jour, car la signature
+  change, et l'appli restait noire en attendant : les jetons sont dans un fichier privé (`jetons.json`, droits 600). Base, journaux et
   téléchargements dans `~/Library/Application Support/app.optifin.optifin`.
 - Mise à jour : `OptiFin-macos.dmg` de la release `build-N` vérifié (SHA-256, signature, identifiant), appli remplacée puis
   relancée ; si macOS refuse, l'image disque s'ouvre.

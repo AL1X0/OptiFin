@@ -49,13 +49,13 @@ Future<void> bootstrap() async {
   );
 
   final db = AppDatabase.open();
-  final vault = SecureTokenVault();
+  final vault = await openTokenVault();
   final identityFuture = loadClientIdentity();
   final container = ProviderContainer(
     overrides: [appDatabaseProvider.overrideWithValue(db), tokenVaultProvider.overrideWithValue(vault)],
   );
   final (session, settings, identity) = await (
-    // Trousseau illisible (autorisation refusée sur Mac) : écran de connexion plutôt qu'une fenêtre vide.
+    // Trousseau illisible : écran de connexion plutôt qu'une fenêtre vide.
     container.read(accountStoreProvider).restoreActiveSession().catchError((Object e) {
       AppLog.w('app', 'Session non restaurée : $e');
       return null;

@@ -33,9 +33,9 @@ Future<void> _until(String what, FutureOr<bool> Function() ok) async {
 }
 
 Future<void> _accounts() async {
-  final vault = SecureTokenVault();
+  final vault = await openTokenVault();
   await vault.write('controle', 'secret');
-  _expect('jeton relu dans le trousseau', await vault.read('controle') == 'secret');
+  _expect('jeton relu', await vault.read('controle') == 'secret');
   await vault.delete('controle');
   _expect('jeton effacé', await vault.read('controle') == null);
   final id = (await loadClientIdentity()).deviceId;
