@@ -20,6 +20,7 @@ jobs:
           flutter build macos --release && ditto build/macos/Build/Products/Release/OptiFin.app /tmp/Corrigee.app
       - timeout-minutes: 10
         run: |
+          set +e
           data="$HOME/Library/Application Support/app.optifin.optifin"; log="$data/optifin.log"
           voir() { # nom, appli
             rm -f "$log"; open "$2"
