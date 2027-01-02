@@ -1,6 +1,6 @@
 import Foundation
 
-package enum LibrarySort: String, CaseIterable, Sendable {
+package enum LibrarySort: String, CaseIterable, Hashable, Sendable {
     case title, dateAdded, premiereDate, rating, runtime, year
 
     package var label: String {
@@ -28,7 +28,7 @@ package enum LibrarySort: String, CaseIterable, Sendable {
     }
 }
 
-package enum ResolutionFilter: Sendable { case any, hd, uhd }
+package enum ResolutionFilter: Hashable, Sendable { case any, hd, uhd }
 
 package struct LibraryQuery: Sendable, Equatable {
     package init(parentId: String? = nil, kinds: [MediaKind] = [], recursive: Bool = true, sort: LibrarySort = .title, descending: Bool = false, played: Bool? = nil, favoritesOnly: Bool = false, genreIds: [String] = [], years: [Int] = [], resolution: ResolutionFilter = .any) {

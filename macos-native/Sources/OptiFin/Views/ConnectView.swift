@@ -114,7 +114,7 @@ struct LoginView: View {
                     HStack {
                         ForEach(users) { user in
                             Button(user.name) { username = user.name }
-                                .buttonStyle(.bordered)
+                                .ofGlassButton()
                         }
                     }
                 }
@@ -122,6 +122,7 @@ struct LoginView: View {
             if quickConnect {
                 Button(L.t("Se connecter avec Quick Connect")) { Task { await startQuickConnect() } }
                     .disabled(busy)
+                    .ofGlassButton()
                 Text(L.t("Un code s’affiche : validez-le depuis Jellyfin sur votre téléphone."))
                     .font(.callout).foregroundStyle(OF.secondary)
             }

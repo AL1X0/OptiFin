@@ -65,7 +65,7 @@ struct PlayerScreen: View {
         VStack {
             HStack {
                 Button { model.closePlayer() } label: { Image(systemName: "chevron.down") }
-                    .ofGlassButton()
+                    .ofIconButton()
                 VStack(alignment: .leading) {
                     Text(controller.item.seriesName ?? controller.item.name).font(.headline)
                     if controller.item.kind == .episode {

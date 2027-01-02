@@ -74,8 +74,9 @@ struct ShellView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             Button { model.goBack() } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(.plain)
+                .ofIconButton()
                 .disabled(model.stack.isEmpty && model.selection.isEmpty)
+                .help(L.t("Retour"))
             TextField(L.t("Rechercher"), text: $model.searchText)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
@@ -85,10 +86,10 @@ struct ShellView: View {
             Spacer()
             if !model.selection.isEmpty {
                 Text(L.f("{0} sélectionnés", model.selection.count)).foregroundStyle(OF.secondary)
-                Button(L.t("Vu")) { Task { await model.markSelection(played: true) } }
-                Button(L.t("Non vu")) { Task { await model.markSelection(played: false) } }
-                Button(L.t("Favoris")) { Task { await model.favoriteSelection() } }
-                Button(L.t("Quitter la sélection")) { model.selection.removeAll() }
+                Button(L.t("Vu")) { Task { await model.markSelection(played: true) } }.ofGlassButton()
+                Button(L.t("Non vu")) { Task { await model.markSelection(played: false) } }.ofGlassButton()
+                Button(L.t("Favoris")) { Task { await model.favoriteSelection() } }.ofGlassButton()
+                Button(L.t("Quitter la sélection")) { model.selection.removeAll() }.ofGlassButton()
             }
             Button {
                 partyOpen.toggle()
@@ -152,6 +153,7 @@ private struct PartyPopover: View {
                     .font(.caption)
                     .foregroundStyle(OF.secondary)
                 Button(L.t("Quitter la soirée")) { Task { await model.leaveParty() } }
+                    .ofGlassButton()
             } else {
                 TextField(L.t("Nom de la soirée"), text: $name)
                     .textFieldStyle(.roundedBorder)
@@ -173,6 +175,7 @@ private struct PartyPopover: View {
                             }
                             Spacer()
                             Button(L.t("Rejoindre")) { Task { await model.joinParty(party.id) } }
+                                .ofGlassButton()
                         }
                     }
                 }

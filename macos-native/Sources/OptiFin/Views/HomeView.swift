@@ -12,6 +12,7 @@ struct HomeView: View {
                     VStack(spacing: 12) {
                         Text(error)
                         Button(L.t("Réessayer")) { Task { await model.refreshHome() } }
+                            .ofGlassButton(prominent: true)
                     }
                     .frame(maxWidth: .infinity, minHeight: 280)
                 }
@@ -45,18 +46,18 @@ struct HomeView: View {
                     Text(overview).lineLimit(3).frame(maxWidth: 560, alignment: .leading).foregroundStyle(OF.secondary)
                 }
                 HStack {
-                    Button(item.resumePosition > 5 ? L.t("Reprendre") : L.t("Lecture")) {
-                        Task { await model.play(item) }
+                    Button { Task { await model.play(item) } } label: {
+                        Label(item.resumePosition > 5 ? L.t("Reprendre") : L.t("Lecture"), systemImage: "play.fill")
                     }
                     .ofGlassButton(prominent: true)
-                    Button(L.t("Afficher la fiche")) { model.openItem(item) }
+                    Button(L.t("Infos")) { model.openItem(item) }
                         .ofGlassButton()
                     Spacer()
                     if count > 1 {
                         Button { featuredIndex = (featuredIndex + count - 1) % count } label: { Image(systemName: "chevron.left") }
-                            .ofGlassButton()
+                            .ofIconButton()
                         Button { featuredIndex = (featuredIndex + 1) % count } label: { Image(systemName: "chevron.right") }
-                            .ofGlassButton()
+                            .ofIconButton()
                     }
                 }
             }

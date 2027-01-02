@@ -98,6 +98,7 @@ package enum English {
         "Accueil": "Home",
         "Bibliothèques": "Libraries",
         "Réglages": "Settings",
+        "Retour": "Back",
         "Retour (Alt+←)": "Back (Alt+←)",
         "Rechercher un titre, une personne…": "Search titles, people…",
         "Effacer": "Clear",

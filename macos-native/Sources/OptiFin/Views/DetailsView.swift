@@ -40,35 +40,65 @@ struct DetailsView: View {
                                     }
                                 }
                                 if let tagline = item.tagline { Text(tagline).italic().foregroundStyle(OF.secondary) }
-                                HStack {
+                                HStack(spacing: 10) {
                                     if item.kind.isPlayableVideo || item.kind == .series {
-                                        Button(item.resumePosition > 5 ? L.t("Reprendre") : L.t("Lecture")) {
+                                        Button {
                                             Task { await model.play(item, versionId: versionId) }
+                                        } label: {
+                                            Label(item.resumePosition > 5 ? L.t("Reprendre") : L.t("Lecture"), systemImage: "play.fill")
                                         }
                                         .ofGlassButton(prominent: true)
                                         if item.resumePosition > 5 {
-                                            Button(L.t("Lire depuis le début")) {
+                                            Button {
                                                 Task { await model.play(item, fromStart: true, versionId: versionId) }
+                                            } label: {
+                                                Image(systemName: "arrow.counterclockwise")
                                             }
+                                            .ofIconButton()
+                                            .help(L.t("Lire depuis le début"))
+                                            .accessibilityLabel(L.t("Lire depuis le début"))
                                         }
                                     }
-                                    Button(item.user.favorite ? L.t("Retirer des favoris") : L.t("Ajouter aux favoris")) {
-                                        Task { await toggleFavorite() }
+                                    if item.versions.count > 1, let versionId {
+                                        OFChoiceButton(
+                                            title: L.f("Version : {0}", item.versions.first { $0.id == versionId }?.label ?? L.t("Version")),
+                                            current: versionId,
+                                            options: item.versions.map { ($0.id, $0.label) }
+                                        ) { self.versionId = $0 }
                                     }
-                                    Button(item.user.played ? L.t("Marquer comme non vu") : L.t("Marquer comme vu")) {
-                                        Task { await togglePlayed() }
+                                    if item.kind != .person {
+                                        Button { Task { await togglePlayed() } } label: {
+                                            Image(systemName: "checkmark")
+                                        }
+                                        .ofIconButton(active: item.user.played)
+                                        .help(item.user.played ? L.t("Marquer comme non vu") : L.t("Marquer comme vu"))
+                                        .accessibilityLabel(item.user.played ? L.t("Marquer comme non vu") : L.t("Marquer comme vu"))
+                                        Button { Task { await toggleFavorite() } } label: {
+                                            Image(systemName: item.user.favorite ? "heart.fill" : "heart")
+                                                .foregroundStyle(item.user.favorite ? OF.danger : OF.text)
+                                        }
+                                        .ofIconButton()
+                                        .help(item.user.favorite ? L.t("Retirer des favoris") : L.t("Ajouter aux favoris"))
+                                        .accessibilityLabel(item.user.favorite ? L.t("Retirer des favoris") : L.t("Ajouter aux favoris"))
                                     }
                                     if item.kind.isPlayableVideo {
-                                        Button(L.t("Télécharger")) { Task { await model.download(item, versionId: versionId) } }
+                                        Button { Task { await model.download(item, versionId: versionId) } } label: {
+                                            Image(systemName: "arrow.down")
+                                        }
+                                        .ofIconButton()
+                                        .help(L.t("Télécharger"))
+                                        .accessibilityLabel(L.t("Télécharger"))
                                     }
-                                }
-                                if item.versions.count > 1 {
-                                    Picker(L.t("Version"), selection: $versionId) {
-                                        ForEach(item.versions) { version in
-                                            Text(version.label).tag(Optional(version.id))
+                                    if item.resumePosition > 5, let runtime = item.runtime, runtime > 0 {
+                                        HStack(spacing: 10) {
+                                            ProgressView(value: min(1, item.resumePosition / runtime))
+                                                .tint(OF.accent)
+                                                .frame(width: 120)
+                                            Text(L.f("{0} restantes", MediaFormat.clock(max(0, runtime - item.resumePosition))))
+                                                .font(.caption)
+                                                .foregroundStyle(OF.secondary)
                                         }
                                     }
-                                    .frame(maxWidth: 360)
                                 }
                             }
                         }
@@ -109,10 +139,15 @@ struct DetailsView: View {
 
     private var seriesBlock: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker(L.t("Saison"), selection: Binding(get: { season?.id }, set: { id in season = seasons.first { $0.id == id } })) {
-                ForEach(seasons) { Text($0.name).tag(Optional($0.id)) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(seasons) { item in
+                        Button(item.name) { season = item }
+                            .buttonStyle(.plain)
+                            .ofPillChrome(selected: season?.id == item.id, accent: true)
+                    }
+                }
             }
-            .frame(maxWidth: 240)
             .onChange(of: season?.id) { _ in Task { await loadEpisodes() } }
             ForEach(episodes) { episode in
                 HStack(alignment: .center, spacing: 14) {
@@ -133,8 +168,13 @@ struct DetailsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    Button(L.t("Lecture")) { Task { await model.play(episode) } }
-                        .ofGlassButton()
+                    Button { Task { await toggleEpisodePlayed(episode) } } label: {
+                        Image(systemName: "checkmark")
+                            .opacity(episode.user.played ? 1 : 0.5)
+                    }
+                    .ofIconButton(active: episode.user.played, size: 40)
+                    .help(episode.user.played ? L.t("Marquer comme non vu") : L.t("Marquer comme vu"))
+                    .accessibilityLabel(episode.user.played ? L.t("Marquer comme non vu") : L.t("Marquer comme vu"))
                 }
             }
         }
@@ -180,6 +220,13 @@ struct DetailsView: View {
         if let state = try? await model.media?.setPlayed(item.id, !item.user.played) {
             item.user = state
             self.item = item
+        }
+    }
+
+    private func toggleEpisodePlayed(_ episode: MediaItem) async {
+        guard let state = try? await model.media?.setPlayed(episode.id, !episode.user.played) else { return }
+        if let index = episodes.firstIndex(where: { $0.id == episode.id }) {
+            episodes[index].user = state
         }
     }
 }

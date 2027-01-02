@@ -1,6 +1,6 @@
 import Foundation
 
-package enum SubtitleMode: String, Codable, Sendable { case server, always, forcedOnly, none }
+package enum SubtitleMode: String, Codable, Hashable, Sendable { case server, always, forcedOnly, none }
 package enum SubtitleBackground: String, Codable, Sendable { case none, shadow, box }
 
 package struct AppSettings: Codable, Sendable {

@@ -25,15 +25,27 @@ struct DownloadsView: View {
                         }
                         Spacer()
                         if record.status == .complete, let item = DownloadManager.item(of: record) {
-                            Button(L.t("Lecture")) { Task { await model.play(item) } }
+                            Button { Task { await model.play(item) } } label: { Image(systemName: "play.fill") }
+                                .ofIconButton()
+                                .help(L.t("Lecture"))
+                                .accessibilityLabel(L.t("Lecture"))
                         }
                         if record.status == .running || record.status == .queued {
-                            Button(L.t("Pause")) { Task { await model.downloadsManager.pause(record.itemId) } }
+                            Button { Task { await model.downloadsManager.pause(record.itemId) } } label: { Image(systemName: "pause.fill") }
+                                .ofIconButton()
+                                .help(L.t("Mettre en pause"))
+                                .accessibilityLabel(L.t("Mettre en pause"))
                         }
                         if record.status == .paused || record.status == .failed {
-                            Button(L.t("Reprendre")) { Task { await model.downloadsManager.resume(record.itemId) } }
+                            Button { Task { await model.downloadsManager.resume(record.itemId) } } label: { Image(systemName: "play.fill") }
+                                .ofIconButton()
+                                .help(L.t("Reprendre"))
+                                .accessibilityLabel(L.t("Reprendre"))
                         }
-                        Button(L.t("Supprimer")) { Task { await model.downloadsManager.delete(record.itemId) } }
+                        Button { Task { await model.downloadsManager.delete(record.itemId) } } label: { Image(systemName: "trash") }
+                            .ofIconButton()
+                            .help(L.t("Supprimer"))
+                            .accessibilityLabel(L.t("Supprimer"))
                     }
                     .padding(.vertical, 6)
                 }

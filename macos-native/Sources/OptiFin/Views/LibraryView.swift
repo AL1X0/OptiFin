@@ -20,33 +20,87 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(library.name).font(.title2.bold())
+                Text(L.count(total, "{0} élément", "{0} éléments")).foregroundStyle(OF.secondary)
                 Spacer()
-                Picker(L.t("Tri"), selection: $query.sort) {
-                    ForEach(LibrarySort.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .frame(width: 180)
-                Toggle(L.t("Ordre inverse"), isOn: $query.descending).toggleStyle(.checkbox)
-                Menu(L.t("Filtres")) {
-                    Button(L.t("Tous")) { query.played = nil; query.favoritesOnly = false; query.resolution = .any }
-                    Button(L.t("Non vus")) { query.played = false }
-                    Button(L.t("Vus")) { query.played = true }
-                    Button(L.t("Favoris")) { query.favoritesOnly = true }
-                    Divider()
-                    Button("4K") { query.resolution = .uhd }
-                    Button("HD") { query.resolution = .hd }
-                    if let genres = filters?.genres, !genres.isEmpty {
-                        Divider()
-                        ForEach(genres) { genre in
-                            Button(genre.name) { query.genreIds = [genre.id] }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    OFChoiceButton(
+                        title: query.sort.label,
+                        current: query.sort,
+                        options: LibrarySort.allCases.map { ($0, $0.label) }
+                    ) { sort in
+                        query.sort = sort
+                        query.descending = sort.defaultDescending
+                    }
+                    Button {
+                        query.descending.toggle()
+                    } label: {
+                        Image(systemName: query.descending ? "arrow.down" : "arrow.up")
+                    }
+                    .ofIconButton(size: 36)
+                    .help(query.descending ? L.t("Décroissant") : L.t("Croissant"))
+                    .accessibilityLabel(query.descending ? L.t("Décroissant") : L.t("Croissant"))
+                    OFChoiceButton(
+                        title: playedLabel,
+                        current: playedChoice,
+                        options: [(0, L.t("Tous")), (1, L.t("Non vus")), (2, L.t("Vus"))]
+                    ) { choice in
+                        query.played = choice == 1 ? false : (choice == 2 ? true : nil)
+                    }
+                    Button(L.t("Favoris")) { query.favoritesOnly.toggle() }
+                        .buttonStyle(.plain)
+                        .ofPillChrome(selected: query.favoritesOnly, accent: true)
+                    OFChoiceButton(
+                        title: resolutionLabel,
+                        current: query.resolution,
+                        options: [(.any, L.t("Toutes résolutions")), (.hd, "HD"), (.uhd, "4K")]
+                    ) { query.resolution = $0 }
+                    OFMultiChoiceButton(
+                        title: query.genreIds.isEmpty ? "Genres" : L.f("Genres ({0})", query.genreIds.count),
+                        options: (filters?.genres ?? []).map { ($0.id, $0.name) },
+                        chosen: query.genreIds,
+                        emptyLabel: L.t("Tous les genres"),
+                        clearLabel: L.t("Tous les genres"),
+                        toggle: { id in
+                            if let index = query.genreIds.firstIndex(of: id) { query.genreIds.remove(at: index) }
+                            else { query.genreIds.append(id) }
+                        },
+                        clear: { query.genreIds = [] }
+                    )
+                    OFMultiChoiceButton(
+                        title: query.years.isEmpty ? L.t("Années") : L.f("Années ({0})", query.years.count),
+                        options: (filters?.years ?? []).map { ($0, String($0)) },
+                        chosen: query.years,
+                        emptyLabel: L.t("Aucune année"),
+                        clearLabel: L.t("Réinitialiser"),
+                        toggle: { year in
+                            if let index = query.years.firstIndex(of: year) { query.years.remove(at: index) }
+                            else { query.years.append(year) }
+                        },
+                        clear: { query.years = [] }
+                    )
+                    if query.activeFilterCount > 0 {
+                        Button {
+                            let sort = query.sort
+                            let descending = query.descending
+                            query = LibraryQuery.of(library)
+                            query.sort = sort
+                            query.descending = descending
+                        } label: {
+                            Label(L.t("Réinitialiser"), systemImage: "arrow.counterclockwise")
                         }
+                        .ofGlassButton()
                     }
                 }
-                Text("\(total)").foregroundStyle(OF.secondary)
+                .padding(.horizontal, 24)
             }
-            .padding(20)
+            .padding(.vertical, 14)
             if let error { Text(error).foregroundStyle(OF.danger).padding() }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16)], spacing: 20) {
@@ -62,6 +116,30 @@ struct LibraryView: View {
         .task(id: query) { await reload() }
         .task {
             filters = try? await model.media?.filterOptions(query)
+        }
+    }
+
+    private var playedChoice: Int {
+        switch query.played {
+        case false: return 1
+        case true: return 2
+        default: return 0
+        }
+    }
+
+    private var playedLabel: String {
+        switch query.played {
+        case false: return L.t("Non vus")
+        case true: return L.t("Vus")
+        default: return L.t("Tous")
+        }
+    }
+
+    private var resolutionLabel: String {
+        switch query.resolution {
+        case .hd: return "HD"
+        case .uhd: return "4K"
+        case .any: return L.t("Toutes résolutions")
         }
     }
 
